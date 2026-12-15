@@ -32,8 +32,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 
-private class OverlayEntry(val draw: @Composable BoxScope.() -> Unit)
+private class OverlayEntry(val draw: @Composable BoxScope.(Boolean) -> Unit)
 private val LocalOverlays = staticCompositionLocalOf<MutableList<OverlayEntry>?> { null }
+
+@Composable
+internal fun hasGlasmioOverlayHost(): Boolean = LocalOverlays.current != null
 
 @Composable
 internal fun GlasmioOverlayHost(modifier: Modifier, content: @Composable BoxScope.() -> Unit) {
@@ -41,8 +44,9 @@ internal fun GlasmioOverlayHost(modifier: Modifier, content: @Composable BoxScop
     CompositionLocalProvider(LocalOverlays provides overlays) {
         Box(modifier, propagateMinConstraints = true) {
             content()
-            overlays.toList().forEach { entry ->
-                key(entry) { Box(Modifier.matchParentSize(), content = entry.draw) }
+            val mounted = overlays.toList()
+            mounted.forEachIndexed { index, entry ->
+                key(entry) { Box(Modifier.matchParentSize()) { entry.draw(this, index == mounted.lastIndex) } }
             }
         }
     }
@@ -71,13 +75,13 @@ internal fun GlasmioOverlay(
             onDismissRequest = currentDismiss,
             properties = PopupProperties(focusable = currentDismiss != null, dismissOnBackPress = escape),
         ) {
-            OverlayPane(currentDismiss, currentPane, escape, outside, currentDim, currentContent)
+            OverlayPane(currentDismiss, currentPane, escape, outside, currentDim, true, currentContent)
         }
     } else {
         val entry = remember(overlays) {
-            OverlayEntry {
+            OverlayEntry { ownsFocus ->
                 CompositionLocalProvider(locals) {
-                    OverlayPane(currentDismiss, currentPane, escape, outside, currentDim, currentContent)
+                    OverlayPane(currentDismiss, currentPane, escape, outside, currentDim, ownsFocus, currentContent)
                 }
             }
         }
@@ -95,11 +99,12 @@ private fun OverlayPane(
     dismissOnEscape: Boolean,
     dismissOnOutsideClick: Boolean,
     dim: Color,
+    ownsFocus: Boolean,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val focus = remember { FocusRequester() }
     val onDismiss by rememberUpdatedState(dismiss)
-    val focusModifier = if (dismiss == null) Modifier else {
+    val focusModifier = if (dismiss == null || !ownsFocus) Modifier else {
         Modifier.focusRequester(focus).onPreviewKeyEvent {
             if (dismissOnEscape && it.type == KeyEventType.KeyDown && it.key == Key.Escape) {
                 onDismiss?.invoke()
@@ -121,7 +126,7 @@ private fun OverlayPane(
         }
         content()
     }
-    if (dismiss != null) {
+    if (dismiss != null && ownsFocus) {
         LaunchedEffect(focus) { focus.requestFocus() }
     }
 }

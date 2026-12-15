@@ -21,9 +21,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
@@ -32,6 +35,12 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import io.github.lladlam.winglass.DesktopMenuAnchorPortal
+import io.github.lladlam.winglass.LocalMenuAnchorPortal
+import io.github.lladlam.winglass.LocalGlassAppearance
+import io.github.lladlam.winglass.glass.LiquidMenuMorphMotion
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
@@ -72,14 +81,37 @@ fun GlasmioMenu(
     anchor: @Composable () -> Unit,
     content: @Composable ColumnScope.(Backdrop, close: () -> Unit) -> Unit,
 ) {
-    Box(modifier) {
-        anchor()
-        GlassPopup(
+    var bounds by remember { mutableStateOf<Rect?>(null) }
+    val source = menuAnchorState?.liveBounds ?: bounds
+    val motion = remember { LiquidMenuMorphMotion() }
+    val morphing = remember { mutableStateOf(false) }
+    val appearance = LocalGlassAppearance.current
+    val liquid = hasGlasmioOverlayHost() && backdrop.frame != null && appearance.liquidGlassEnabled &&
+        !appearance.reduceTransparency && source != null && source.width > 0 && source.height > 0
+    val isVisible = rememberUpdatedState(expanded && liquid)
+    val anchorPortal = remember {
+        DesktopMenuAnchorPortal({ isVisible.value || morphing.value }, { morphing.value })
+    }
+    DisposableEffect(anchorPortal) { onDispose { anchorPortal.close() } }
+    val maxHeight = (itemCount.coerceIn(1, 10) * 64 + 20).dp
+    val start = alignToAnchorStart || expandFromAnchor == Alignment.Start
+    Box(modifier.onGloballyPositioned { bounds = it.boundsInWindow() }) {
+        Box(Modifier.graphicsLayer {
+            alpha = if (liquid && morphing.value) motion.frame.sourceOpacity else 1f
+        }) { CompositionLocalProvider(LocalMenuAnchorPortal provides anchorPortal) { anchor() } }
+        if (liquid) {
+            DesktopLiquidMenu(expanded, { onExpandedChange(false) }, backdrop, source,
+                forceBelowAnchor, centerHorizontally, start, maxHeight, onClosed = onClosed, motion = motion, mounted = morphing,
+                anchorPortal = anchorPortal,
+            ) {
+                content(backdrop) { onExpandedChange(false) }
+            }
+        } else GlassPopup(
             expanded, { onExpandedChange(false) }, backdrop, menuAnchorState?.liveBounds,
             preferredBelow = forceBelowAnchor, centerHorizontally = centerHorizontally,
-            alignStart = alignToAnchorStart || expandFromAnchor == Alignment.Start,
+            alignStart = start,
             onClosed = onClosed,
-            maxHeight = (itemCount.coerceIn(1, 10) * 64 + 20).dp,
+            maxHeight = maxHeight,
         ) {
             content(backdrop) { onExpandedChange(false) }
         }
@@ -148,7 +180,7 @@ internal fun GlassPopup(
     }
 }
 
-private class GlasmioPopupPosition(
+internal class GlasmioPopupPosition(
     val externalAnchor: Rect?,
     val forceBelow: Boolean,
     val center: Boolean,

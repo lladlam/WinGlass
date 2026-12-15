@@ -8,10 +8,12 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.asComposeCanvas
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
@@ -29,6 +31,18 @@ import io.github.lladlam.winglass.glass.clearGlassDiffusionFillWeights
 import io.github.lladlam.winglass.glass.navigationGlassGeometryProfile
 import io.github.lladlam.winglass.glass.regularGlassDiffusionFillWeights
 import io.github.lladlam.winglass.glass.regularGlassDiffusionRollOff
+
+private class ControlContentFrame : AutoCloseable {
+    private var buffer: org.jetbrains.skia.Surface? = null
+    fun bufferFor(width: Int, height: Int): org.jetbrains.skia.Surface {
+        buffer?.let { if (it.width == width && it.height == height) return it }
+        return org.jetbrains.skia.Surface.makeRasterN32Premul(width, height).also {
+            buffer?.close()
+            buffer = it
+        }
+    }
+    override fun close() { buffer?.close(); buffer = null }
+}
 
 private class SurfacePlacement {
     var coordinates: LayoutCoordinates? = null
@@ -71,6 +85,12 @@ internal fun OpticalGlassSurface(
     val appearance = LocalGlassAppearance.current
     val frame = LocalBackdropFrame.current
     val placement = remember { SurfacePlacement() }
+    val controlContent = remember { ControlContentFrame() }
+    val capturesControl = spec?.controlStyle == NativeControlLensStyle.SegmentedIndicator ||
+        spec?.controlStyle == NativeControlLensStyle.TabBarIndicator
+    val activeControl = capturesControl && spec.lift > 0f && appearance.liquidGlassEnabled &&
+        !appearance.reduceTransparency
+    DisposableEffect(controlContent, activeControl) { onDispose { controlContent.close() } }
     val surface = modifier.onGloballyPositioned { placement.coordinates = it }
         .drawWithCache {
             val radius = cornerRadius.toPx().coerceIn(0f, size.minDimension / 2f)
@@ -135,11 +155,11 @@ internal fun OpticalGlassSurface(
                 val shader = frame?.shader
                 val source = frame?.sourceCoordinates
                 val coordinates = placement.coordinates
-                fun paintGlass() {
-                    if (!appearance.reduceTransparency && shader != null &&
-                        source?.isAttached == true && coordinates?.isAttached == true
-                    ) {
-                        drawGlass(
+                val sample = !appearance.reduceTransparency && shader != null &&
+                    source?.isAttached == true && coordinates?.isAttached == true
+                fun paintGlass(control: org.jetbrains.skia.Shader? = null): Boolean {
+                    if (sample) {
+                        return drawGlass(
                             backdrop = shader,
                             source = source,
                             surface = coordinates,
@@ -155,13 +175,39 @@ internal fun OpticalGlassSurface(
                             cornerRadii = radii,
                             allowOuterStroke = nativeStroke && optics?.controlKind == 0f,
                             frame = frame,
+                            controlContent = control,
                         )
                     } else {
                         clipPath(mask) { drawRect(fallbackColor) }
+                        return false
                     }
                 }
-                if (nativeStroke) paintGlass() else clipPath(mask) { paintGlass() }
-                clipPath(mask) { this@onDrawWithContent.drawContent() }
+                if (sample && activeControl && optics?.lift?.let { it > 0f } == true &&
+                    size.width in 1f..1024f && size.height in 1f..512f
+                ) {
+                    val buffer = controlContent.bufferFor(kotlin.math.ceil(size.width).toInt(),
+                        kotlin.math.ceil(size.height).toInt())
+                    val canvas = drawContext.canvas
+                    buffer.canvas.clear(0)
+                    drawContext.canvas = buffer.canvas.asComposeCanvas()
+                    try {
+                        this@onDrawWithContent.drawContent()
+                    } finally {
+                        drawContext.canvas = canvas
+                    }
+                    val warped = buffer.makeImageSnapshot().use { image ->
+                        image.makeShader(org.jetbrains.skia.FilterTileMode.DECAL,
+                            org.jetbrains.skia.FilterTileMode.DECAL, org.jetbrains.skia.SamplingMode.LINEAR).use {
+                            var rendered = false
+                            if (nativeStroke) rendered = paintGlass(it) else clipPath(mask) { rendered = paintGlass(it) }
+                            rendered
+                        }
+                    }
+                    if (!warped) clipPath(mask) { this@onDrawWithContent.drawContent() }
+                } else {
+                    if (nativeStroke) paintGlass() else clipPath(mask) { paintGlass() }
+                    clipPath(mask) { this@onDrawWithContent.drawContent() }
+                }
             }
         }
     CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {

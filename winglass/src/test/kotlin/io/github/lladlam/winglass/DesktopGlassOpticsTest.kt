@@ -19,6 +19,64 @@ class DesktopGlassOpticsTest {
         RuntimeEffect.makeForShader(DesktopDownsampleShader).close()
         (0..DesktopGlassMaxLevels).forEach { levels ->
             RuntimeEffect.makeForShader(desktopOpticalShader(levels)).close()
+            RuntimeEffect.makeForShader(desktopOpticalShader(levels, controlContent = true)).close()
+        }
+    }
+
+    @Test
+    fun selectedControlForegroundIsASeparatePremultipliedPlane() {
+        org.jetbrains.skia.Shader.makeColor(0xFF0000FF.toInt()).use { page ->
+            // An opaque red glyph in the middle of an otherwise transparent foreground.
+            RuntimeEffect.makeForShader("""
+                half4 main(float2 p) {
+                    return p.x >= 29.0 && p.x < 51.0 && p.y >= 21.0 && p.y < 39.0
+                        ? half4(1.0, 0.0, 0.0, 1.0) : half4(0.0);
+                }
+            """.trimIndent()).use { labelCode ->
+                RuntimeShaderBuilder(labelCode).use { labelBuilder ->
+                    labelBuilder.makeShader().use { label ->
+                        RuntimeEffect.makeForShader(desktopOpticalShader(0, controlContent = true)).use { code ->
+                            RuntimeShaderBuilder(code).use { lens ->
+                                lens.child("backdrop", page)
+                                lens.child("controlContent", label)
+                                lens.uniform("origin", 0f, 0f)
+                                lens.uniform("axisX", 1f, 0f)
+                                lens.uniform("axisY", 0f, 1f)
+                                lens.uniform("extent", 40f, 30f)
+                                lens.uniform("cornerRadii", 0f, 0f, 0f, 0f)
+                                lens.uniform("nativeEdgeClear", 1f)
+                                lens.uniform("nativeEdgeDark", 0f)
+                                lens.uniform("outerStrokeEnabled", 0f)
+                                lens.uniform("controlProfile", 2f, 1f, 9f, 60f / 19f)
+                                lens.uniform("edgeWidth", 1f)
+                                lens.uniform("tint", 0f, 1f, 0f, .5f)
+                                lens.uniform("adaptive", 0f)
+                                lens.uniform("lens", 1f / 6f, -9f, 1f, 0f)
+                                lens.uniform("frosting", 0f, -30f, 0f, 0f)
+                                lens.uniform("fillRecipe", 0f, 0f, 0f, 0f)
+                                lens.uniform("outerOpacity", 0f)
+                                lens.uniform("faceResponse", 0f, 0f, 1f, 0f)
+                                lens.makeShader().use { draw ->
+                                    Surface.makeRasterN32Premul(80, 60).use { surface ->
+                                        Paint().use { paint ->
+                                            paint.shader = draw
+                                            surface.canvas.drawRect(Rect.makeWH(80f, 60f), paint)
+                                        }
+                                        surface.makeImageSnapshot().use { image ->
+                                            org.jetbrains.skia.Bitmap.makeFromImage(image).use { pixels ->
+                                                assertEquals(0xFFFF0000.toInt(), pixels.getColor(40, 29), "glyph is not tinted")
+                                                val backing = pixels.getColor(15, 29)
+                                                assertTrue((backing and 255) in 126..129, "transparent glyph preserves blue")
+                                                assertTrue(((backing ushr 8) and 255) in 126..129, "body coating remains")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 

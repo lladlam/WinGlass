@@ -1,6 +1,7 @@
 package io.github.lladlam.winglass
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
@@ -14,6 +15,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.TextUnit
+import io.github.lladlam.winglass.core.GlassAppearance as CoreGlassAppearance
+import io.github.lladlam.winglass.core.LocalGlassAppearance as LocalCoreGlassAppearance
+import io.github.lladlam.winglass.core.LocalGlassColors
+import io.github.lladlam.winglass.core.defaultGlassColors
 
 @Immutable
 data class GlassAppearance(
@@ -48,8 +53,14 @@ fun WinGlassTheme(
     } else {
         lightColorScheme(primary = Color(0xFF005BB5), background = Color(0xFFF2F2F6))
     }
+    val colors = defaultGlassColors(dark, colorScheme.primary)
     CompositionLocalProvider(
         LocalGlassAppearance provides appearance,
+        LocalCoreGlassAppearance provides CoreGlassAppearance(
+            liquidGlassEnabled = appearance.liquidGlassEnabled, reduceTransparency = appearance.reduceTransparency,
+        ),
+        LocalGlassColors provides colors,
+        LocalContentColor provides colors.content,
         LocalGlasmioTextStyles provides type,
         LocalGlasmioLetterSpacing provides letterSpacing,
     ) {

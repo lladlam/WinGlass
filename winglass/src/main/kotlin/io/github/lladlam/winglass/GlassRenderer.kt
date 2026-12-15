@@ -19,9 +19,25 @@ private val nativeGlassEffects = Array(DesktopGlassMaxLevels + 1) { count ->
     lazy { RuntimeEffect.makeForShader(desktopOpticalShader(count)) }
 }
 
-internal fun desktopOpticalShader(levels: Int): String =
-    GlassUniforms + DesktopNativeContour + DesktopNativeEdges +
-        desktopGlassSamplingSource(levels) + DesktopOpticalTransfer + DesktopControlOptics + DesktopNativeMain
+private val menuGlassEffects = Array(DesktopGlassMaxLevels + 1) { count ->
+    lazy { RuntimeEffect.makeForShader(desktopOpticalShader(count, menu = true)) }
+}
+
+private val smoothMenuGlassEffects = Array(DesktopGlassMaxLevels + 1) { count ->
+    lazy { RuntimeEffect.makeForShader(desktopOpticalShader(count, menu = true, smoothed = true)) }
+}
+
+private val controlContentGlassEffects = Array(DesktopGlassMaxLevels + 1) { count ->
+    lazy { RuntimeEffect.makeForShader(desktopOpticalShader(count, controlContent = true)) }
+}
+
+internal fun desktopOpticalShader(levels: Int, menu: Boolean = false, smoothed: Boolean = false, controlContent: Boolean = false): String =
+    GlassUniforms + (when {
+        menu && smoothed -> DesktopMenuGaussianFieldShader
+        menu -> DesktopMenuField
+        else -> DesktopNativeContour
+    }) + DesktopNativeEdges +
+        desktopGlassSamplingSource(levels) + DesktopOpticalTransfer + desktopControlOptics(controlContent) + DesktopNativeMain
 
 internal fun DrawScope.drawGlass(
     backdrop: Shader,
@@ -38,7 +54,10 @@ internal fun DrawScope.drawGlass(
     cornerRadii: FloatArray? = null,
     allowOuterStroke: Boolean = false,
     frame: BackdropFrame? = null,
-) {
+    menu: DesktopMenuGeometry? = null,
+    menuGaussian: DesktopMenuGaussianCache? = null,
+    controlContent: Shader? = null,
+): Boolean {
     val sameRoot = source.findRootCoordinates() === surface.findRootCoordinates()
     fun map(position: Offset): Offset = if (sameRoot) source.localPositionOf(surface, position)
         else source.screenToLocal(surface.localToScreen(position))
@@ -47,7 +66,7 @@ internal fun DrawScope.drawGlass(
     val axisY = map(Offset(0f, 1f)) - origin
     if (!origin.isValid() || !axisX.isValid() || !axisY.isValid()) {
         drawRoundRect(tint.copy(alpha = 1f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(corner))
-        return
+        return false
     }
     val zoom = magnification.coerceIn(0.1f, 10f)
     val halfWidth = size.width / 2f
@@ -57,7 +76,7 @@ internal fun DrawScope.drawGlass(
     val sampleOrigin = sampleCenter - (axisX * halfWidth + axisY * halfHeight) / zoom
     if (!sampleOrigin.isValid()) {
         drawRoundRect(tint.copy(alpha = 1f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(corner))
-        return
+        return false
     }
     val color = tint.convert(ColorSpaces.Srgb)
     val src = frame?.sourceLevel()
@@ -65,16 +84,28 @@ internal fun DrawScope.drawGlass(
     val levels = if (native != null && src != null) {
         frame.opticalMips.levels(src, desktopGlassRequiredLevel(native.blurRadius, native.fillRadius))
     } else emptyList()
-    val effect = if (native != null) nativeGlassEffects[levels.size].value else glassEffect
+    val effect = when {
+        native == null -> glassEffect
+        menu != null && menuGaussian != null -> smoothMenuGlassEffects[levels.size].value
+        menu != null -> menuGlassEffects[levels.size].value
+        controlContent != null -> controlContentGlassEffects[levels.size].value
+        else -> nativeGlassEffects[levels.size].value
+    }
     RuntimeShaderBuilder(effect).use { builder ->
         builder.child("backdrop", backdrop)
+        if (native != null && controlContent != null && menu == null) builder.child("controlContent", controlContent)
         builder.uniform("origin", sampleOrigin.x, sampleOrigin.y)
         builder.uniform("axisX", axisX.x / zoom, axisX.y / zoom)
         builder.uniform("axisY", axisY.x / zoom, axisY.y / zoom)
         builder.uniform("extent", halfWidth, halfHeight)
         if (native != null && src != null) {
             val radii = cornerRadii ?: floatArrayOf(corner, corner, corner, corner)
-            builder.uniform("cornerRadii", radii[0], radii[1], radii[2], radii[3])
+            if (menu == null) {
+                builder.uniform("cornerRadii", radii[0], radii[1], radii[2], radii[3])
+            } else {
+                builder.bindMenuGeometry(menu)
+                menuGaussian?.bind(builder)
+            }
             builder.uniform("nativeEdgeDark", if (native.dark) 1f else 0f)
             builder.uniform("nativeEdgeClear", if (native.clear) 1f else 0f)
             builder.uniform("outerStrokeEnabled", if (allowOuterStroke) 1f else 0f)
@@ -103,11 +134,14 @@ internal fun DrawScope.drawGlass(
             Paint().use { paint ->
                 paint.shader = shader
                 val inset = if (native != null && allowOuterStroke) 1.5.dp.toPx() else 0f
+                val bounds = menu?.paintBounds
                 drawContext.canvas.skiaCanvas.drawRect(
-                    Rect.makeLTRB(-inset, -inset, size.width + inset, size.height + inset), paint)
+                    if (bounds == null) Rect.makeLTRB(-inset, -inset, size.width + inset, size.height + inset)
+                    else Rect.makeLTRB(bounds.left, bounds.top, bounds.right, bounds.bottom), paint)
             }
         }
     }
+    return native != null && controlContent != null && menu == null
 }
 
 private const val GlassUniforms = """
@@ -208,7 +242,7 @@ half4 main(float2 p) {
         float luma = dot(float3(sampleBackdrop(extent).rgb), float3(.2126, .7152, .0722));
         overlay = mix(float3(.12), float3(.96), smoothstep(.34, .68, luma));
     }
-    half4 face = half4(overlay * tint.a, tint.a) + material * (1.0 - tint.a);
+    half4 face = desktopGlassFace(material, overlay);
     if (controlProfile.x <= 0.0) face = nativeGlassBackgroundEdges(face, p);
     if (stroke <= 0.0) return face * coverage;
     half4 raw = sampleBackdrop(p);

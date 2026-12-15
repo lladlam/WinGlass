@@ -6,6 +6,7 @@ import io.github.lladlam.winglass.glass.GlassDiffusionFillWeights
 import io.github.lladlam.winglass.glass.NavigationGlassMaterial
 import io.github.lladlam.winglass.glass.NativeControlLensStyle
 import io.github.lladlam.winglass.glass.NativeControlForegroundFunctions
+import io.github.lladlam.winglass.glass.NativeControlDisplacementFunctions
 import org.jetbrains.skia.FilterTileMode
 import org.jetbrains.skia.Paint
 import org.jetbrains.skia.Rect
@@ -59,12 +60,16 @@ internal data class DesktopOptics(
     val aberration: Float = 0f,
 )
 
-internal data class DesktopGlassLevel(val shader: Shader, val width: Int, val height: Int)
+internal data class DesktopGlassLevel(
+    val shader: Shader, val width: Int, val height: Int,
+    val workingRange: GlassWorkingPrecision = GlassWorkingPrecision.Sdr8,
+)
 
 /** One lazy pyramid for the current source frame, shared by every material sampling the host. */
 internal class DesktopGlassMipPyramid : AutoCloseable {
     private val levels = mutableListOf<DesktopGlassLevel>()
     private val buffers = mutableListOf<Surface>()
+    private var bufferRange: GlassWorkingPrecision? = null
 
     fun clearFrame() {
         levels.forEach { it.shader.close() }
@@ -72,6 +77,10 @@ internal class DesktopGlassMipPyramid : AutoCloseable {
     }
 
     fun levels(source: DesktopGlassLevel, wanted: Int): List<DesktopGlassLevel> {
+        if (bufferRange != source.workingRange) {
+            close()
+            bufferRange = source.workingRange
+        }
         while (levels.size < wanted) {
             val i = levels.size
             val input = levels.lastOrNull() ?: source
@@ -80,7 +89,7 @@ internal class DesktopGlassMipPyramid : AutoCloseable {
             val height = max(1, input.height / 2)
             val old = buffers.getOrNull(i)
             val buffer = if (old != null && old.width == width && old.height == height) old else {
-                val created = Surface.makeRasterN32Premul(width, height)
+                val created = input.workingRange.makeSurface(width, height)
                 if (old == null) buffers.add(created) else {
                     old.close()
                     buffers[i] = created
@@ -100,7 +109,7 @@ internal class DesktopGlassMipPyramid : AutoCloseable {
             }
             levels.add(DesktopGlassLevel(buffer.makeImageSnapshot().use { image ->
                 image.makeShader(FilterTileMode.CLAMP, FilterTileMode.CLAMP, SamplingMode.LINEAR)
-            }, width, height))
+            }, width, height, input.workingRange))
         }
         return levels
     }
@@ -109,6 +118,7 @@ internal class DesktopGlassMipPyramid : AutoCloseable {
         clearFrame()
         buffers.forEach { it.close() }
         buffers.clear()
+        bufferRange = null
     }
 }
 
@@ -215,17 +225,44 @@ half4 opticalColor(float2 p, float sd, float2 normal) {
 }
 """
 
+// Preserve the shader's page-only branch for controls with no captured foreground.
+internal fun desktopControlOptics(portal: Boolean): String = (if (portal) NativeControlDisplacementFunctions + """
+uniform shader controlContent;
+half4 composeDesktopControlPortal(float2 p, float3 field, half4 page) {
+    float h = max(2.0 * extent.y, .00001);
+    float progress = clamp(controlProfile.y, 0.0, 1.0);
+    float4 wrapper = nativeControlDisplacementMapForRaster(float4(field, 1.0), max(h * .16 * progress, .00001),
+        1.0, 0.0, 0.0, float2(1.0, 0.0), 1.0);
+    float2 q = p + wrapper.rg * (-.2 * h * progress);
+    float3 contentField = glassBoundaryField(q);
+    float4 portal = nativeControlDisplacementMapForRaster(float4(contentField, 1.0), 11.2 * edgeWidth,
+        1.0, 0.0, 0.0, float2(1.0, 0.0), 1.0);
+    half4 content = controlContent.eval(q + portal.rg * (-17.5 * edgeWidth * progress));
+    content *= half(mix(1.0, wrapper.b * portal.b, progress));
+    half4 body = half4(tint.rgb * tint.a, tint.a) + page * (1.0 - tint.a);
+    return content + body * (1.0 - content.a);
+}
+half4 desktopGlassFace(half4 material, float3 overlay) { return material; }
+""" else """
+half4 composeDesktopControlPortal(float2 p, float3 field, half4 page) { return page; }
+half4 desktopGlassFace(half4 material, float3 overlay) {
+    return half4(overlay * tint.a, tint.a) + material * (1.0 - tint.a);
+}
+""").let { hooks -> DesktopControlOptics.replace("// PORTAL", hooks) }
+
 // The original spectral kernel and interpolation are kept; the Skia backing samples the
 // in-window scene instead of the Android HWUI portal/HardwareBuffer producer.
-internal const val DesktopControlOptics = """
+private const val DesktopControlOptics = """
 uniform float4 controlProfile; // small=1 / indicator=2; lift; lower field deflection; aberration magnitude
+// PORTAL
 
 half4 controlLensPlane(float2 p) {
     float3 field = glassBoundaryField(p);
     float magnitude = desktopDisplacement(field.x, lens.x, lens.y);
     float below = desktopDisplacement(field.x, 1.0/(36.0*edgeWidth), -controlProfile.z);
     // Approximate the processed plane with the shared Skia source pyramid.
-    return samplePyramid(p + field.yz * (magnitude + below), desktopLod(frosting.x));
+    half4 page = samplePyramid(p + field.yz * (magnitude + below), desktopLod(frosting.x));
+    return composeDesktopControlPortal(p, field, page);
 }
 float4 nativeControlForegroundSource(float2 p) { return float4(controlLensPlane(p)); }
 """ + NativeControlForegroundFunctions + """

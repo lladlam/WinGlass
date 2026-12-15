@@ -15,6 +15,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import io.github.lladlam.winglass.core.LocalGlassAppearance
+import io.github.lladlam.winglass.glass.LiquidMenuMorphMotion
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -103,7 +107,8 @@ private fun CascadingItems(
 ) {
     var openSubmenu by remember { mutableStateOf<Int?>(null) }
     items.forEachIndexed { index, item ->
-        Box {
+        var rowBounds by remember { mutableStateOf<Rect?>(null) }
+        Box(Modifier.onGloballyPositioned { rowBounds = it.boundsInWindow() }) {
             GlasmioMenuItem(
                 item.title,
                 onClick = {
@@ -117,10 +122,26 @@ private fun CascadingItems(
                 destructive = item.destructive, enabled = item.enabled, backdrop = backdrop,
             )
             if (item.children.isNotEmpty()) {
-                GlassPopup(
-                    openSubmenu == index, { openSubmenu = null }, backdrop,
-                    focusable = true, sides = listOf(AnchoredSide.Right, AnchoredSide.Left),
-                ) { CascadingItems(item.children, backdrop, close) }
+                val motion = remember { LiquidMenuMorphMotion() }
+                val mounted = remember { mutableStateOf(false) }
+                val row = rowBounds
+                val sides = listOf(AnchoredSide.Right, AnchoredSide.Left)
+                val appearance = LocalGlassAppearance.current
+                if (hasGlasmioOverlayHost() && backdrop.frame != null && appearance.usesRefraction &&
+                    row != null && row.width > 0 && row.height > 0
+                ) {
+                    DesktopLiquidMenu(openSubmenu == index, { openSubmenu = null }, backdrop, row,
+                        preferredBelow = false, center = false, alignStart = true,
+                        maxHeight = (item.children.size.coerceIn(1, 10) * 64 + 20).dp,
+                        sides = sides, onClosed = null, motion = motion, mounted = mounted) {
+                        CascadingItems(item.children, backdrop, close)
+                    }
+                } else {
+                    GlassPopup(
+                        openSubmenu == index, { openSubmenu = null }, backdrop,
+                        focusable = true, sides = sides,
+                    ) { CascadingItems(item.children, backdrop, close) }
+                }
             }
         }
     }

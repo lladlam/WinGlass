@@ -96,10 +96,14 @@ internal fun OpticalFixture(dark: Boolean, resting: Boolean) {
                     Modifier.offset(268.dp, 462.dp).size(68.dp, 40.dp), restingColor = body) {}
                 GlassControlLens(NativeControlLensStyle.SegmentedIndicator, lift,
                     Modifier.offset(428.dp, 456.dp).size(169.dp, 53.dp),
-                    restingColor = body.copy(alpha = .45f)) {}
+                    restingColor = body.copy(alpha = .45f)) {
+                    Text("A | B", Modifier.align(Alignment.Center), color = ink, fontSize = 17.sp)
+                }
                 GlassControlLens(NativeControlLensStyle.TabBarIndicator, lift,
                     Modifier.offset(662.dp, 454.dp).size(167.dp, 56.dp),
-                    restingColor = body.copy(alpha = .38f)) {}
+                    restingColor = body.copy(alpha = .38f)) {
+                    Text("●  Tab", Modifier.align(Alignment.Center), color = ink, fontSize = 17.sp)
+                }
                 for ((i, label) in listOf("Switch", "Slider", "Segment", "Tab").withIndex()) {
                     val x = listOf(95, 278, 478, 723)[i]
                     Text(label, Modifier.offset(x.dp, 541.dp), color = ink, fontSize = 14.sp)

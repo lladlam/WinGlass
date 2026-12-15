@@ -1,0 +1,208 @@
+package io.github.lladlam.winglass.ui
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import io.github.lladlam.winglass.desktopMenuContentTransform
+import io.github.lladlam.winglass.DesktopMenuPortalBuffers
+import io.github.lladlam.winglass.DesktopMenuAnchorPortal
+import io.github.lladlam.winglass.DesktopMenuGaussianCache
+import io.github.lladlam.winglass.DesktopMenuGeometry
+import io.github.lladlam.winglass.DesktopOptics
+import io.github.lladlam.winglass.core.LocalGlassColors
+import io.github.lladlam.winglass.drawGlass
+import io.github.lladlam.winglass.drawDesktopMenuShadow
+import io.github.lladlam.winglass.glass.LiquidMenuMorphMotion
+import io.github.lladlam.winglass.glass.NavigationGlassMaterial
+import io.github.lladlam.winglass.glass.navigationGlassGeometryProfile
+import io.github.lladlam.winglass.glass.regularGlassDiffusionFaceFill
+import io.github.lladlam.winglass.glass.regularGlassDiffusionFillWeights
+import io.github.lladlam.winglass.glass.render.Backdrop
+import io.github.lladlam.winglass.core.LocalGlassAppearance
+import kotlin.math.roundToInt
+
+private class MenuPlacement {
+    var coordinates: LayoutCoordinates? = null
+    var origin by mutableStateOf(Offset.Zero)
+    var target by mutableStateOf<Rect?>(null)
+}
+
+/** The popup body and source capsule share one refracting field in the original scene. */
+@Composable
+internal fun DesktopLiquidMenu(
+    visible: Boolean,
+    onDismiss: () -> Unit,
+    backdrop: Backdrop,
+    anchor: Rect,
+    preferredBelow: Boolean,
+    center: Boolean,
+    alignStart: Boolean,
+    maxHeight: Dp,
+    maxWidth: Dp = 300.dp,
+    sides: List<AnchoredSide> = emptyList(),
+    onClosed: (() -> Unit)?,
+    motion: LiquidMenuMorphMotion,
+    mounted: MutableState<Boolean>,
+    anchorPortal: DesktopMenuAnchorPortal? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val placement = remember { MenuPlacement() }
+    val precision = backdrop.frame?.workingRange ?: io.github.lladlam.winglass.GlassWorkingPrecision.Sdr8
+    val portal = remember(precision) { DesktopMenuPortalBuffers(precision) }
+    val gaussian = remember { DesktopMenuGaussianCache() }
+    val dark = LocalGlassColors.current.isDark
+    val appearance = LocalGlassAppearance.current
+    val diffusion = appearance.resolvedGlassDiffusion
+    val fallback = LocalGlassColors.current.elevatedBackground
+    val closed by rememberUpdatedState(onClosed)
+    val currentAnchor by rememberUpdatedState(anchor)
+    if (!visible && !mounted.value) return
+
+    DisposableEffect(portal, gaussian) {
+        onDispose { portal.close(); gaussian.close() }
+    }
+    DisposableEffect(Unit) {
+        onDispose { mounted.value = false; closed?.invoke() }
+    }
+    val target = placement.target
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val corner = with(density) { 24.dp.toPx() }
+    LaunchedEffect(visible, target != null, density) {
+        val firstTarget = placement.target
+        if (firstTarget == null) {
+            if (!visible) mounted.value = false
+            return@LaunchedEffect
+        }
+        if (!mounted.value) {
+            if (!visible) return@LaunchedEffect
+            motion.initialize(currentAnchor, firstTarget, corner, density.density)
+            mounted.value = true
+        }
+        motion.animateTo(visible)
+        if (!visible) {
+            mounted.value = false
+            placement.target = null
+        }
+    }
+    LaunchedEffect(target, corner) {
+        if (mounted.value && target != null) motion.animateToTarget(target, corner)
+    }
+    LaunchedEffect(anchor) { if (mounted.value) motion.updateSource(anchor) }
+
+    GlasmioOverlay(dismiss = onDismiss.takeIf { visible }, pane = "Menu") {
+        val frame = backdrop.frame
+        Layout(
+            modifier = Modifier.fillMaxSize()
+                .onGloballyPositioned {
+                    placement.coordinates = it
+                    placement.origin = it.positionInWindow()
+                }
+                .drawWithContent {
+                    if (mounted.value) {
+                        val m = motion.frame
+                        val g = DesktopMenuGeometry(m, placement.origin)
+                        drawDesktopMenuShadow(g)
+                        val coord = placement.coordinates
+                        val source = frame?.sourceCoordinates
+                        val shader = frame?.shader
+                        if (coord?.isAttached == true && source?.isAttached == true && shader != null) {
+                            val p = navigationGlassGeometryProfile(
+                                m.bounds.size.minDimension / this.density, NavigationGlassMaterial.RegularMedium)
+                            val optics = DesktopOptics(
+                                (p.innerHeight * this.density + m.lensHeight).coerceAtLeast(.001f),
+                                -p.innerAmount * this.density + m.lensAmount,
+                                p.outerHeight * this.density, p.outerAmount * this.density, .6f,
+                                p.mainBlurDistance0, p.mainBlurAlpha0, p.mainBlurAlpha1,
+                                p.blurRadius * this.density + m.portalBlur, p.blurRadius * this.density * 1.6f,
+                                regularGlassDiffusionFillWeights(if (dark) 1f else 0f, 1f, diffusion),
+                                if (dark) 1.3f else 1.2f, if (dark) .125f else .4f,
+                                if (dark) 1.125f else 1.03f, if (dark) .65f else 0f,
+                                dark, false,
+                            )
+                            drawGlass(shader, source, coord, 0f, 0f, 0f,
+                                regularGlassDiffusionFaceFill(dark, diffusion), optics = optics,
+                                allowOuterStroke = true, frame = frame, menu = g, menuGaussian = gaussian.update(g))
+                        } else {
+                            drawRoundRect(fallback, g.incoming.topLeft, g.incoming.size,
+                                androidx.compose.ui.geometry.CornerRadius(m.radiusX, m.radiusY))
+                        }
+                        anchorPortal?.draw(this, motion.sourceBounds, m, placement.origin)
+                    }
+                    drawContent()
+                },
+            content = {
+                Column(
+                    Modifier.graphicsLayer {
+                        val targetBounds = placement.target
+                        if (targetBounds != null && mounted.value) {
+                            val m = motion.frame
+                            val transform = desktopMenuContentTransform(targetBounds, m.bounds, m.contentZoom)
+                            transformOrigin = TransformOrigin(0f, 0f)
+                            translationX = transform.topLeft.x - targetBounds.left
+                            translationY = transform.topLeft.y - targetBounds.top
+                            scaleX = transform.scale.x
+                            scaleY = transform.scale.y
+                        }
+                    }.drawWithContent {
+                        val body = placement.target
+                        if (mounted.value && body != null) {
+                            val m = motion.frame
+                            val g = DesktopMenuGeometry(m, placement.origin)
+                            val transform = desktopMenuContentTransform(body, m.bounds, m.contentZoom)
+                            portal.draw(this, g, transform.copy(topLeft = transform.topLeft - placement.origin),
+                                m.contentProgress, gaussian = gaussian.update(g))
+                        }
+                    }.blockOutsideTap().verticalScroll(rememberScrollState()).padding(6.dp),
+                    content = content,
+                )
+            },
+        ) { children, constraints ->
+            val width = constraints.maxWidth
+            val height = constraints.maxHeight
+            val maxW = minOf(width, maxWidth.roundToPx()).coerceAtLeast(0)
+            val maxH = minOf((height - 16.dp.roundToPx()).coerceAtLeast(0), maxHeight.roundToPx())
+            val child = children.single().measure(Constraints(
+                minWidth = minOf(maxW, 160.dp.roundToPx()), maxWidth = maxW, maxHeight = maxH,
+            ))
+            val origin = placement.origin
+            val a = anchor.translate(-origin)
+            val pos = GlasmioPopupPosition(null, preferredBelow, center, alignStart, 6.dp.roundToPx(), sides)
+                .calculatePosition(IntRect(a.left.roundToInt(), a.top.roundToInt(), a.right.roundToInt(), a.bottom.roundToInt()),
+                    IntSize(width, height), layoutDirection, IntSize(child.width, child.height))
+            layout(width, height) {
+                if (child.width > 0 && child.height > 0) {
+                    placement.target = Rect(origin + Offset(pos.x.toFloat(), pos.y.toFloat()),
+                        androidx.compose.ui.geometry.Size(child.width.toFloat(), child.height.toFloat()))
+                    child.place(pos.x, pos.y)
+                }
+            }
+        }
+    }
+}

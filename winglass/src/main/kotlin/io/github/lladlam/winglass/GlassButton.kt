@@ -69,7 +69,8 @@ fun GlassButton(
         tint = MaterialTheme.colorScheme.surface.copy(alpha = tintAlpha.coerceIn(0f, 1f)),
     ) {
         Row(
-            modifier = Modifier.heightIn(min = size.height.dp).padding(horizontal = size.horizontalPadding.dp),
+            modifier = Modifier.heightIn(min = size.height.dp).padding(horizontal = size.horizontalPadding.dp)
+                .retainMenuAnchorForeground(),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {

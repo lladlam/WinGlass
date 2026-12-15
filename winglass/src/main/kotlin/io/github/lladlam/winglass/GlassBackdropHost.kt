@@ -23,7 +23,9 @@ import org.jetbrains.skia.Shader
 import org.jetbrains.skia.Surface
 import kotlin.math.roundToInt
 
-internal class BackdropFrame {
+internal class BackdropFrame(
+    val workingRange: GlassWorkingPrecision = GlassWorkingPrecision.Sdr8,
+) {
     var sourceCoordinates: LayoutCoordinates? = null
     var shader: Shader? = null
         set(value) {
@@ -37,13 +39,13 @@ internal class BackdropFrame {
     fun sourceLevel(): DesktopGlassLevel? {
         val source = shader ?: return null
         val surface = buffer ?: return null
-        return DesktopGlassLevel(source, surface.width, surface.height)
+        return DesktopGlassLevel(source, surface.width, surface.height, workingRange)
     }
 
     fun bufferFor(width: Int, height: Int): Surface {
         val current = buffer
         if (current != null && current.width == width && current.height == height) return current
-        val replacement = Surface.makeRasterN32Premul(width, height)
+        val replacement = workingRange.makeSurface(width, height)
         current?.close()
         buffer = replacement
         return replacement
@@ -70,7 +72,8 @@ fun GlassBackdropHost(
     sampledContent: @Composable BoxScope.() -> Unit,
     overlayContent: @Composable BoxScope.() -> Unit,
 ) {
-    val frame = remember { BackdropFrame() }
+    val workingRange = LocalGlassDynamicRange.current.workingPrecision
+    val frame = remember(workingRange) { BackdropFrame(workingRange) }
     val backdrop = remember(frame) { Backdrop(frame) }
     val sample = !LocalGlassAppearance.current.reduceTransparency
     DisposableEffect(frame, sample) {
