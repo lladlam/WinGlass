@@ -1,0 +1,116 @@
+diff --git a/sample/src/main/java/io/github/neoruaa/glasmio/sample/MainActivity.kt b/sample/src/main/java/io/github/neoruaa/glasmio/sample/MainActivity.kt
+index 1175064..da3a048 100644
+--- a/sample/src/main/java/io/github/neoruaa/glasmio/sample/MainActivity.kt
++++ b/sample/src/main/java/io/github/neoruaa/glasmio/sample/MainActivity.kt
+@@ -176,5 +176,11 @@ class MainActivity : ComponentActivity() {
+     override fun onCreate(savedInstanceState: Bundle?) {
+         super.onCreate(savedInstanceState)
++        if ((applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0 &&
++            intent.getBooleanExtra("winglass_pixel_fixture", false)
++        ) {
++            installWinGlassParityFixture()
++            return
++        }
+         val initialPreferences = DemoPreferences.load(this,
+             (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES)
+         appDarkAppearance = initialPreferences.dark
+diff --git a/sample/src/main/java/io/github/neoruaa/glasmio/sample/WinGlassParityFixture.kt b/sample/src/main/java/io/github/neoruaa/glasmio/sample/WinGlassParityFixture.kt
+new file mode 100644
+index 0000000..785ee36
+--- /dev/null
++++ b/sample/src/main/java/io/github/neoruaa/glasmio/sample/WinGlassParityFixture.kt
+@@ -0,0 +1,94 @@
++// An application-only comparison fixture for WinGlass; does not change the Glasmio renderer.
++package io.github.neoruaa.glasmio.sample
++
++import androidx.activity.ComponentActivity
++import androidx.activity.compose.setContent
++import androidx.activity.enableEdgeToEdge
++import androidx.compose.foundation.Canvas
++import androidx.compose.foundation.layout.Box
++import androidx.compose.foundation.layout.fillMaxSize
++import androidx.compose.foundation.layout.offset
++import androidx.compose.foundation.layout.size
++import androidx.compose.material3.Text
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.CompositionLocalProvider
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.remember
++import androidx.compose.runtime.setValue
++import androidx.compose.ui.Alignment
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.geometry.Offset
++import androidx.compose.ui.geometry.Size
++import androidx.compose.ui.graphics.Color
++import androidx.compose.ui.platform.LocalDensity
++import androidx.compose.ui.unit.Density
++import androidx.compose.ui.unit.dp
++import androidx.core.view.WindowCompat
++import androidx.core.view.WindowInsetsCompat
++import io.github.neoruaa.glasmio.core.GlasmioTheme
++import io.github.neoruaa.glasmio.glass.GlasmioBackdropHost
++import io.github.neoruaa.glasmio.ui.GlasmioButton
++import io.github.neoruaa.glasmio.ui.GlasmioMenu
++import io.github.neoruaa.glasmio.ui.GlasmioMenuItem
++import io.github.neoruaa.glasmio.ui.GlasmioMenuSeparator
++
++internal fun ComponentActivity.installWinGlassParityFixture() {
++    val dark = intent.getBooleanExtra("winglass_dark", false)
++    enableEdgeToEdge()
++    WindowCompat.getInsetsController(window, window.decorView).hide(WindowInsetsCompat.Type.systemBars())
++    setContent {
++        // Deliberately pin local density for the fixture only; do not rewrite system density.
++        CompositionLocalProvider(LocalDensity provides Density(1f, 1f)) {
++            WinGlassParityFixture(dark)
++        }
++    }
++}
++
++@Composable
++private fun WinGlassParityFixture(dark: Boolean) = GlasmioTheme(isDark = dark) {
++    var open by remember { mutableStateOf(false) }
++    var selection by remember { mutableStateOf("菜单") }
++    GlasmioBackdropHost(
++        modifier = Modifier.fillMaxSize(),
++        sampledContent = {
++            Canvas(Modifier.fillMaxSize()) {
++                drawRect(if (dark) Color(0xff141a2b) else Color(0xffe9ebf3))
++                val colors = listOf(Color(0xff719bde), Color(0xff9e76c7), Color(0xffe08f67), Color(0xff79beb5))
++                val step = 54f
++                for (i in 0..(size.width / step).toInt()) {
++                    drawRect(colors[i % colors.size].copy(alpha = if (dark) .66f else 1f),
++                        Offset(i * step, 0f), Size(step * .64f, size.height))
++                }
++                for (i in 0..(size.height / step).toInt()) {
++                    drawLine(if (dark) Color(0xff36435b) else Color(0xfffaf7ee),
++                        Offset(0f, i * step), Offset(size.width, i * step), strokeWidth = 3f)
++                }
++            }
++        },
++        overlayContent = {
++            Box(Modifier.align(Alignment.TopCenter).offset(y = 144.dp)) {
++                GlasmioMenu(
++                    expanded = open,
++                    onExpandedChange = { open = it },
++                    itemCount = 3,
++                    separatorCount = 1,
++                    forceBelowAnchor = true,
++                    centerHorizontally = true,
++                    menuWidth = 300.dp,
++                    anchor = { onClick ->
++                        GlasmioButton(onClick, Modifier.size(130.dp, 44.dp)) { Text(selection) }
++                    },
++                ) { menuBackdrop, close ->
++                    GlasmioMenuItem("关于", { selection = "关于"; close() }, systemName = "info.circle",
++                        backdrop = menuBackdrop, rowHeight = 38.dp)
++                    GlasmioMenuItem("复制", { selection = "复制"; close() }, systemName = "doc.on.doc",
++                        backdrop = menuBackdrop, rowHeight = 38.dp)
++                    GlasmioMenuSeparator()
++                    GlasmioMenuItem("删除", { selection = "删除"; close() }, systemName = "trash",
++                        backdrop = menuBackdrop, destructive = true, rowHeight = 38.dp)
++                }
++            }
++        },
++    )
++}

@@ -14,6 +14,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.delay
+import java.nio.file.Path
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,12 +42,39 @@ fun main(args: Array<String>) = application {
     val rangeProbe = "--range-probe" in args
     val darkFixture = "--dark" in args
     val restingFixture = "--rest" in args
+    val capturePath = args.firstOrNull { it.startsWith("--capture-png=") }?.substringAfter("=")
+    require(capturePath == null || ((menu || optics || rangeProbe) && capturePath.endsWith(".png"))) {
+        "--capture-png is available only for a fixture, ending in .png"
+    }
+    val captureOpen = menu && "--open" in args
     Window(
         onCloseRequest = ::exitApplication,
+        undecorated = capturePath != null,
+        resizable = capturePath == null,
         title = if (rangeProbe) "WinGlass range probe" else if (menu) "WinGlass menu fixture" else if (optics) "WinGlass optical fixture" else "WinGlass",
         state = rememberWindowState(width = 900.dp, height = if (optics) 600.dp else 650.dp),
     ) {
-        if (rangeProbe) RangeProbeFixture() else if (menu) MenuFixture(darkFixture, "--cascade" in args) else if (optics) OpticalFixture(darkFixture, restingFixture) else DesktopCatalog()
+        if (rangeProbe) RangeProbeFixture()
+        else if (menu) MenuFixture(darkFixture, "--cascade" in args, captureOpen)
+        else if (optics) OpticalFixture(darkFixture, restingFixture)
+        else DesktopCatalog()
+        if (capturePath != null) {
+            val scene = when { rangeProbe -> "range-probe"; menu -> "menu"; else -> "optical-catalog" }
+            val capturedState = when {
+                rangeProbe -> "sdr-display-probe"
+                menu && "--cascade" in args -> if (captureOpen) "cascade-parent-open" else "cascade-closed"
+                menu -> if (captureOpen) "open" else "closed"
+                restingFixture -> "rest"
+                else -> "lift"
+            }
+            LaunchedEffect(capturePath) {
+                // Give the actual drawing and springs time to settle; do not use a synthesized frame.
+                delay(2000)
+                captureFixture(window, FixtureCaptureRequest(Path.of(capturePath), scene, capturedState,
+                    darkFixture, 900, if (optics) 600 else 650))
+                exitApplication()
+            }
+        }
     }
 }
 

@@ -70,3 +70,5 @@ WinGlassTheme {
 ## 来源与许可
 
 基于 [Glasmio `c0c1950`](https://github.com/NEORUAA/Glasmio/tree/c0c1950b757e48cba9e44ec153e54452b48d37a3)（Apache-2.0），连续圆角几何来自 [Capsule 2.1.3](https://github.com/Kyant0/Capsule)（Apache-2.0）。迁移后的源码头保留来源标注，详见 [NOTICE](NOTICE) 与 [LICENSE](LICENSE)。Glasmio 原仓库保留在 `D:\Glasmio`（本地参照，不属本仓库）。
+
+设备验收：[真机截图与严格像素对照](OPTICS-DEVICE-ACCEPTANCE.zh-CN.md) · [窗口动态范围](OPTICS-HDR.zh-CN.md)。

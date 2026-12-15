@@ -27,8 +27,8 @@ import io.github.lladlam.winglass.ui.GlasmioMenuItem
 import io.github.lladlam.winglass.ui.GlasmioMenuSeparator
 
 @Composable
-internal fun MenuFixture(dark: Boolean, cascade: Boolean = false) = WinGlassTheme(dark = dark) {
-    var open by remember { mutableStateOf(false) }
+internal fun MenuFixture(dark: Boolean, cascade: Boolean = false, initiallyOpen: Boolean = false) = WinGlassTheme(dark = dark) {
+    var open by remember(initiallyOpen) { mutableStateOf(initiallyOpen) }
     var selection by remember { mutableStateOf("菜单") }
     GlassBackdropHost(
         modifier = Modifier.fillMaxSize(),
