@@ -1,0 +1,123 @@
+package io.github.lladlam.winglass.sample
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.application
+import androidx.compose.ui.window.rememberWindowState
+import io.github.lladlam.winglass.GlassAppearance
+import io.github.lladlam.winglass.GlassBackdropHost
+import io.github.lladlam.winglass.GlassButton
+import io.github.lladlam.winglass.GlassSurface
+import io.github.lladlam.winglass.WinGlassTheme
+
+fun main() = application {
+    Window(
+        onCloseRequest = ::exitApplication,
+        title = "WinGlass",
+        state = rememberWindowState(width = 900.dp, height = 650.dp),
+    ) {
+        Gallery()
+    }
+}
+
+@Composable
+private fun Gallery() {
+    var refract by remember { mutableStateOf(true) }
+    var opaque by remember { mutableStateOf(false) }
+    var dark by remember { mutableStateOf(false) }
+    WinGlassTheme(dark = dark, appearance = GlassAppearance(refract, opaque)) {
+        GlassBackdropHost(
+            modifier = Modifier.fillMaxSize(),
+            sampledContent = { ColorGallery() },
+            overlayContent = {
+                GlassSurface(
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(24.dp),
+                    blurRadius = 5.dp,
+                    refraction = 20.dp,
+                ) {
+                    Row(
+                        modifier = Modifier.padding(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        GlassButton(onClick = { refract = !refract }) {
+                            Text(if (refract) "Refraction on" else "Blur only")
+                        }
+                        GlassButton(onClick = { opaque = !opaque }) {
+                            Text(if (opaque) "Opaque" else "Transparent")
+                        }
+                        GlassButton(onClick = { dark = !dark }) {
+                            Text(if (dark) "Dark" else "Light")
+                        }
+                    }
+                }
+            },
+        )
+    }
+}
+
+private val swatches = listOf(
+    Color(0xFFC0F3FF) to Color(0xFF226EE6),
+    Color(0xFFE7D6FF) to Color(0xFF9153DB),
+    Color(0xFFFFEDAD) to Color(0xFFFF8C58),
+    Color(0xFFC3F6DD) to Color(0xFF199789),
+)
+
+@Composable
+private fun ColorGallery() {
+    val colors = MaterialTheme.colorScheme
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().background(colors.background),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        contentPadding = PaddingValues(start = 32.dp, end = 32.dp, top = 28.dp, bottom = 100.dp),
+    ) {
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("WinGlass", color = colors.onBackground, style = MaterialTheme.typography.headlineLarge)
+                Text(
+                    "Scroll the gallery behind the toolbar to see the backdrop move through the glass.",
+                    color = colors.onBackground,
+                )
+            }
+        }
+        items(16) { index ->
+            val (light, dark) = swatches[index % swatches.size]
+            Row(
+                modifier = Modifier.fillMaxWidth().height(120.dp)
+                    .background(Brush.horizontalGradient(listOf(light, dark)), RoundedCornerShape(22.dp))
+                    .padding(horizontal = 20.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Text("Sample ${index + 1}", color = Color(0xFF14213A), style = MaterialTheme.typography.titleMedium)
+                repeat(8) {
+                    Column(
+                        Modifier.weight(1f).height(72.dp)
+                            .background(Color.White.copy(alpha = 0.36f), RoundedCornerShape(8.dp)),
+                    ) {}
+                }
+            }
+        }
+    }
+}
