@@ -4,6 +4,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -25,6 +26,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,6 +44,9 @@ import io.github.lladlam.winglass.core.segmentedControlBackground
 import io.github.lladlam.winglass.core.swipeBackExcluded
 import io.github.lladlam.winglass.glass.ConvexCapsule
 import io.github.lladlam.winglass.glass.GlassEmphasis
+import io.github.lladlam.winglass.glass.GlassControlLens
+import io.github.lladlam.winglass.glass.NativeControlLensStyle
+import io.github.lladlam.winglass.glass.desktopControlLift
 import io.github.lladlam.winglass.glass.GlassSurface
 import io.github.lladlam.winglass.glass.LocalGlassBackdrop
 import io.github.lladlam.winglass.glass.NavigationGlassMaterial
@@ -71,9 +76,9 @@ fun GlasmioButton(
     val dimensions = if (size == null) modifier.heightIn(min = GlasmioTheme.dimensions.controlHeight) else modifier
     val fill = if (destructive) colors.destructive else colors.accent
     if (!destructive && emphasis == GlassEmphasis.Regular) {
-        io.github.lladlam.winglass.glass.GlasmioBackdropProvider(backdrop) {
-            val material = if (sampleBackdrop) dimensions else dimensions.background(colors.elevatedBackground, ConvexCapsule)
-            GlassButton(onClick, material, enabled, coreSize, content)
+        val source = if (sampleBackdrop) backdrop else io.github.lladlam.winglass.glass.render.backdrops.emptyBackdrop()
+        io.github.lladlam.winglass.glass.GlasmioBackdropProvider(source) {
+            GlassButton(onClick, dimensions, enabled, coreSize, content)
         }
     } else {
         val tint = if (emphasis == GlassEmphasis.Prominent) fill.copy(alpha = .82f) else Color.Unspecified
@@ -125,21 +130,21 @@ fun GlasmioSwitch(
     onTintColor: Color = Color.Unspecified,
 ) {
     val colors = LocalGlassColors.current
+    val interaction = remember { MutableInteractionSource() }
+    val lift = desktopControlLift(interaction)
     val offset by animateDpAsState(if (checked) 24.dp else 3.dp, spring(dampingRatio = .8f, stiffness = 500f))
     val track = if (checked) {
         if (onTintColor != Color.Unspecified) onTintColor else Color(0xFF2CBF62)
     } else colors.segmentedControlBackground
     Box(
         modifier.size(51.dp, 31.dp)
-            .toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange)
+            .toggleable(checked, interactionSource = interaction, indication = null,
+                enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange)
             .alpha(if (enabled) 1f else .45f).background(track, ConvexCapsule),
         contentAlignment = Alignment.CenterStart,
     ) {
-        GlassSurface(
-            Modifier.offset(x = offset).size(24.dp, 25.dp),
-            backdrop, NavigationGlassMaterial.Clear, cornerRadius = 1000.dp, shape = ConvexCapsule,
-            tint = Color.White.copy(alpha = .80f),
-        ) {}
+        GlassControlLens(NativeControlLensStyle.SwitchThumb, lift,
+            Modifier.offset(x = offset).size(24.dp, 25.dp), backdrop, Color.White) {}
     }
 }
 
@@ -157,16 +162,17 @@ fun GlasmioSlider(
     require(value.isFinite() && valueRange.start.isFinite() && valueRange.endInclusive.isFinite())
     require(valueRange.start < valueRange.endInclusive)
     val colors = LocalGlassColors.current
+    val interaction = remember { MutableInteractionSource() }
+    val lift = desktopControlLift(interaction)
     Slider(
         value.coerceIn(valueRange), onValueChange, modifier.swipeBackExcluded(), enabled = enabled,
         valueRange = valueRange, onValueChangeFinished = onValueChangeFinished,
+        interactionSource = interaction,
         colors = SliderDefaults.colors(activeTrackColor = colors.accent, inactiveTrackColor = colors.segmentedControlBackground),
         thumb = {
-            GlassSurface(
+            GlassControlLens(NativeControlLensStyle.SliderThumb, lift,
                 Modifier.size(29.dp, 23.dp).alpha(if (enabled) 1f else .45f),
-                backdrop, NavigationGlassMaterial.Clear, cornerRadius = 1000.dp, shape = ConvexCapsule,
-                tint = colors.elevatedBackground.copy(alpha = .68f),
-            ) {}
+                backdrop, colors.elevatedBackground) {}
         },
     )
 }
@@ -246,12 +252,14 @@ fun <T> GlasmioSegmentedControl(
     ) {
         options.forEach { option ->
             val chosen = option == selected
+            val interaction = remember(option) { MutableInteractionSource() }
+            val lift = desktopControlLift(interaction)
             val item = Modifier.weight(1f).heightIn(min = 33.dp)
-                .clip(ConvexCapsule).selectable(chosen, enabled = enabled, role = Role.Tab) { onSelected(option) }
+                .clip(ConvexCapsule).selectable(chosen, interactionSource = interaction, indication = null,
+                    enabled = enabled, role = Role.Tab) { onSelected(option) }
             if (chosen) {
-                GlassSurface(
-                    item, backdrop, NavigationGlassMaterial.Clear, cornerRadius = 1000.dp, shape = ConvexCapsule,
-                ) { Box(Modifier.align(Alignment.Center).padding(horizontal = 10.dp)) { label(option) } }
+                GlassControlLens(NativeControlLensStyle.SegmentedIndicator, lift, item, backdrop,
+                    LocalGlassColors.current.elevatedBackground.copy(alpha = .22f)) { Box(Modifier.align(Alignment.Center).padding(horizontal = 10.dp)) { label(option) } }
             } else Box(item.padding(horizontal = 10.dp), contentAlignment = Alignment.Center) { label(option) }
         }
     }

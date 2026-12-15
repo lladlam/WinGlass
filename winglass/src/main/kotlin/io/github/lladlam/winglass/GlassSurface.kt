@@ -3,6 +3,7 @@ package io.github.lladlam.winglass
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -21,6 +22,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.lladlam.winglass.glass.NavigationGlassMaterial
+import io.github.lladlam.winglass.glass.NativeControlLensStyle
 import io.github.lladlam.winglass.glass.clearGlassDiffusionBlurRadius
 import io.github.lladlam.winglass.glass.clearGlassDiffusionFillRadius
 import io.github.lladlam.winglass.glass.clearGlassDiffusionFillWeights
@@ -72,6 +74,9 @@ internal fun OpticalGlassSurface(
     val surface = modifier.onGloballyPositioned { placement.coordinates = it }
         .drawWithCache {
             val radius = cornerRadius.toPx().coerceIn(0f, size.minDimension / 2f)
+            val outline = shape.createOutline(size, layoutDirection, this)
+            val radii = spec?.let { desktopGlassCornerRadii(shape, outline, size, layoutDirection, this) }
+            val nativeStroke = spec != null && (shape is CornerBasedShape || outline !is Outline.Generic)
             val optics = spec?.let {
                 val profile = navigationGlassGeometryProfile(size.minDimension / density, it.material)
                 val clear = it.material == NavigationGlassMaterial.Clear
@@ -86,7 +91,7 @@ internal fun OpticalGlassSurface(
                 val wide = it.material == NavigationGlassMaterial.RegularMedium ||
                     it.material == NavigationGlassMaterial.RegularLarge
                 val rollOff = if (!clear && it.dark) (if (wide) .65f else .4f) else 0f
-                DesktopOptics(
+                val base = DesktopOptics(
                     profile.innerHeight * density, -innerAmount, profile.outerHeight * density,
                     profile.outerAmount * density, if (!clear && innerAmount != 0f) .6f else 0f,
                     profile.mainBlurDistance0, profile.mainBlurAlpha0, profile.mainBlurAlpha1,
@@ -95,19 +100,42 @@ internal fun OpticalGlassSurface(
                     if (clear || it.dark) .125f else .4f,
                     if (clear) 1.08f else if (it.dark) 1.125f else 1.03f,
                     regularGlassDiffusionRollOff(rollOff, diffusion = it.diffusion),
+                    dark = it.dark,
+                    clear = clear,
                 )
+                val style = it.controlStyle
+                if (style == null) base else {
+                    val lift = if (appearance.liquidGlassEnabled && it.lift.isFinite())
+                        it.lift.coerceIn(0f, 1.15f) else 0f
+                    val small = style == NativeControlLensStyle.SwitchThumb || style == NativeControlLensStyle.SliderThumb
+                    val rest = (1f - lift).coerceIn(0f, 1f)
+                    base.copy(
+                        innerHeight = ((if (small) .18f else .10f) * size.height * lift).coerceAtLeast(.001f),
+                        innerAmount = (if (small) -.30f else -.15f) * size.height * lift,
+                        outerOpacity = 0f, fillRadius = 0f,
+                        blurRadius = if (small && lift > 0f) 6f * density * rest
+                            else if (style == NativeControlLensStyle.TabBarIndicator) 2f * density else 0f,
+                        controlKind = if (small) 1f else 2f,
+                        lift = lift,
+                        belowAmount = when (style) {
+                            NativeControlLensStyle.SwitchThumb -> if (lift > 0f) (50f - 41f * lift) * density else 0f
+                            NativeControlLensStyle.SliderThumb -> 0f
+                            else -> 9f * lift * density
+                        },
+                        aberration = if (small) 0f else size.height / 19f * lift,
+                    )
+                }
             }
-            val outline = shape.createOutline(size, layoutDirection, this)
             val mask = when (outline) {
                 is Outline.Rectangle -> Path().apply { addRect(outline.rect) }
                 is Outline.Rounded -> Path().apply { addRoundRect(outline.roundRect) }
                 is Outline.Generic -> outline.path
             }
             onDrawWithContent {
-                clipPath(mask) {
-                    val shader = frame?.shader
-                    val source = frame?.sourceCoordinates
-                    val coordinates = placement.coordinates
+                val shader = frame?.shader
+                val source = frame?.sourceCoordinates
+                val coordinates = placement.coordinates
+                fun paintGlass() {
                     if (!appearance.reduceTransparency && shader != null &&
                         source?.isAttached == true && coordinates?.isAttached == true
                     ) {
@@ -117,19 +145,23 @@ internal fun OpticalGlassSurface(
                             surface = coordinates,
                             corner = radius,
                             blur = blurRadius.toPx().coerceAtLeast(0f),
-                            refraction = if (appearance.liquidGlassEnabled) refraction.toPx() else 0f,
+                            refraction = if (appearance.liquidGlassEnabled && refraction.value.isFinite())
+                                refraction.toPx() else 0f,
                             tint = tint,
                             magnification = magnification,
                             sampleTarget = sampleTarget,
                             adaptiveAppearance = adaptiveAppearance,
                             optics = optics,
+                            cornerRadii = radii,
+                            allowOuterStroke = nativeStroke && optics?.controlKind == 0f,
                             frame = frame,
                         )
                     } else {
-                        drawRect(fallbackColor)
+                        clipPath(mask) { drawRect(fallbackColor) }
                     }
-                    this@onDrawWithContent.drawContent()
                 }
+                if (nativeStroke) paintGlass() else clipPath(mask) { paintGlass() }
+                clipPath(mask) { this@onDrawWithContent.drawContent() }
             }
         }
     CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {

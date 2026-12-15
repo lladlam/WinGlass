@@ -3,6 +3,7 @@ package io.github.lladlam.winglass.ui
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +20,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -32,6 +34,9 @@ import io.github.lladlam.winglass.core.IosTypography
 import io.github.lladlam.winglass.core.LocalGlassColors
 import io.github.lladlam.winglass.glass.ConvexCapsule
 import io.github.lladlam.winglass.glass.GlassSurface
+import io.github.lladlam.winglass.glass.GlassControlLens
+import io.github.lladlam.winglass.glass.NativeControlLensStyle
+import io.github.lladlam.winglass.glass.desktopControlLift
 import io.github.lladlam.winglass.glass.LocalGlassBackdrop
 import io.github.lladlam.winglass.glass.NavigationGlassMaterial
 import io.github.lladlam.winglass.glass.render.Backdrop
@@ -72,12 +77,14 @@ fun <T> GlasmioNavigationBar(
             items.forEach { item ->
                 androidx.compose.runtime.key(item.key) {
                     val chosen = selected == item.key
+                    val interaction = remember { MutableInteractionSource() }
+                    val lift = desktopControlLift(interaction)
                     val colors = LocalGlassColors.current
                     val color = if (chosen) colors.accent else colors.content
                     val target = Modifier.widthIn(min = if (compact) 44.dp else 58.dp)
                         .heightIn(min = style.surfaceHeight - 8.dp).clip(ConvexCapsule)
                         .semantics { contentDescription = item.contentDescription }
-                        .selectable(chosen, role = Role.Tab) { onSelected(item.key) }
+                        .selectable(chosen, interactionSource = interaction, indication = null, role = Role.Tab) { onSelected(item.key) }
                     val label: @Composable () -> Unit = {
                         AnimatedVisibility(!compact) {
                             Text(item.label, style = IosTypography.caption, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -99,10 +106,8 @@ fun <T> GlasmioNavigationBar(
                         }
                     }
                     if (chosen) {
-                        GlassSurface(
-                            target, backdrop, NavigationGlassMaterial.Clear, cornerRadius = 1000.dp,
-                            shape = ConvexCapsule, tint = colors.accent.copy(alpha = .17f),
-                        ) { Box(Modifier.align(Alignment.Center)) { button() } }
+                        GlassControlLens(NativeControlLensStyle.TabBarIndicator, lift, target,
+                            backdrop, colors.accent.copy(alpha = .17f)) { Box(Modifier.align(Alignment.Center)) { button() } }
                     } else Box(target, contentAlignment = Alignment.Center) { button() }
                 }
             }

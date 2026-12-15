@@ -23,6 +23,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import io.github.lladlam.winglass.glass.ConvexCapsule
+import io.github.lladlam.winglass.glass.GlassSurface as MaterialGlassSurface
 
 // Glasmio's text-button sizes and horizontal padding (Copyright 2026 NEORUAA, Apache-2.0).
 enum class GlassButtonSize(internal val height: Int, internal val horizontalPadding: Int) {
@@ -54,7 +56,7 @@ fun GlassButton(
     )
     val focusRing = if (focused) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, CircleShape)
         else Modifier
-    GlassSurface(
+    MaterialGlassSurface(
         modifier = modifier.then(focusRing).clickable(
             interactionSource = interactions,
             indication = null,
@@ -62,9 +64,8 @@ fun GlassButton(
             role = Role.Button,
             onClick = onClick,
         ),
-        cornerRadius = 100.dp,
-        blurRadius = 2.dp,
-        refraction = 9.dp,
+        cornerRadius = 1000.dp,
+        shape = ConvexCapsule,
         tint = MaterialTheme.colorScheme.surface.copy(alpha = tintAlpha.coerceIn(0f, 1f)),
     ) {
         Row(

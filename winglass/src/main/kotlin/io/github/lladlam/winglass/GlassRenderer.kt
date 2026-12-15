@@ -20,8 +20,8 @@ private val nativeGlassEffects = Array(DesktopGlassMaxLevels + 1) { count ->
 }
 
 internal fun desktopOpticalShader(levels: Int): String =
-    GlassUniforms + GlassGeometry + desktopGlassSamplingSource(levels) + DesktopOpticalTransfer +
-        desktopGlassMain("opticalColor(xy, distance, outward)")
+    GlassUniforms + DesktopNativeContour + DesktopNativeEdges +
+        desktopGlassSamplingSource(levels) + DesktopOpticalTransfer + DesktopControlOptics + DesktopNativeMain
 
 internal fun DrawScope.drawGlass(
     backdrop: Shader,
@@ -35,6 +35,8 @@ internal fun DrawScope.drawGlass(
     sampleTarget: Offset? = null,
     adaptiveAppearance: Boolean = false,
     optics: DesktopOptics? = null,
+    cornerRadii: FloatArray? = null,
+    allowOuterStroke: Boolean = false,
     frame: BackdropFrame? = null,
 ) {
     val sameRoot = source.findRootCoordinates() === surface.findRootCoordinates()
@@ -70,8 +72,13 @@ internal fun DrawScope.drawGlass(
         builder.uniform("axisX", axisX.x / zoom, axisX.y / zoom)
         builder.uniform("axisY", axisY.x / zoom, axisY.y / zoom)
         builder.uniform("extent", halfWidth, halfHeight)
-        builder.uniform("corner", corner)
         if (native != null && src != null) {
+            val radii = cornerRadii ?: floatArrayOf(corner, corner, corner, corner)
+            builder.uniform("cornerRadii", radii[0], radii[1], radii[2], radii[3])
+            builder.uniform("nativeEdgeDark", if (native.dark) 1f else 0f)
+            builder.uniform("nativeEdgeClear", if (native.clear) 1f else 0f)
+            builder.uniform("outerStrokeEnabled", if (allowOuterStroke) 1f else 0f)
+            builder.uniform("controlProfile", native.controlKind, native.lift, native.belowAmount, native.aberration)
             levels.forEachIndexed { index, level ->
                 builder.child("mip${index + 1}", level.shader)
                 builder.uniform("mipScale${index + 1}",
@@ -85,6 +92,7 @@ internal fun DrawScope.drawGlass(
             builder.uniform("outerOpacity", native.outerOpacity)
             builder.uniform("faceResponse", native.saturation, native.black, native.white, native.luminanceRollOff)
         } else {
+            builder.uniform("corner", corner)
             builder.uniform("blur", blur)
             builder.uniform("refraction", refraction)
         }
@@ -94,7 +102,9 @@ internal fun DrawScope.drawGlass(
         builder.makeShader().use { shader ->
             Paint().use { paint ->
                 paint.shader = shader
-                drawContext.canvas.skiaCanvas.drawRect(Rect.makeWH(size.width, size.height), paint)
+                val inset = if (native != null && allowOuterStroke) 1.5.dp.toPx() else 0f
+                drawContext.canvas.skiaCanvas.drawRect(
+                    Rect.makeLTRB(-inset, -inset, size.width + inset, size.height + inset), paint)
             }
         }
     }
@@ -106,7 +116,6 @@ uniform float2 origin;
 uniform float2 axisX;
 uniform float2 axisY;
 uniform float2 extent;
-uniform float corner;
 uniform float edgeWidth;
 uniform float4 tint;
 uniform float adaptive;
@@ -118,6 +127,7 @@ half4 sampleBackdrop(float2 position) {
 """
 
 private const val GlassGeometry = """
+uniform float corner;
 float roundedDistance(float2 point) {
     float2 edge = abs(point) - extent + corner;
     return length(max(edge, 0.0)) + min(max(edge.x, edge.y), 0.0) - corner;
@@ -178,5 +188,32 @@ half4 main(float2 xy) {
     float highlight = (1.0 - smoothstep(0.0, 2.0 * edgeWidth, -distance))
         * mix(0.12, 0.58, max(0.0, dot(outward, float2(-0.44, -0.90))));
     return (tinted * (1.0 - highlight) + half4(highlight)) * coverage;
+}
+"""
+
+private const val DesktopNativeMain = """
+uniform float outerStrokeEnabled;
+
+half4 main(float2 p) {
+    float3 field = glassBoundaryField(p);
+    float coverage = nativeGlassShapeCoverage(field, 1.0);
+    float threshold = cos(mix(1.8500490071139892, 1.3089969389957472,
+        max(nativeEdgeDark, nativeEdgeClear)));
+    float stroke = outerStrokeEnabled * nativeGlassStrokeKeyFill(field, edgeWidth, 1.0, threshold);
+    if (coverage <= 0.0 && stroke <= 0.0) return half4(0.0);
+    half4 material = controlProfile.x > 0.0
+        ? controlLensColor(p, field) : opticalColor(p, field.x, field.yz);
+    float3 overlay = tint.rgb;
+    if (adaptive > 0.0) {
+        float luma = dot(float3(sampleBackdrop(extent).rgb), float3(.2126, .7152, .0722));
+        overlay = mix(float3(.12), float3(.96), smoothstep(.34, .68, luma));
+    }
+    half4 face = half4(overlay * tint.a, tint.a) + material * (1.0 - tint.a);
+    if (controlProfile.x <= 0.0) face = nativeGlassBackgroundEdges(face, p);
+    if (stroke <= 0.0) return face * coverage;
+    half4 raw = sampleBackdrop(p);
+    return half4(nativeGlassBackgroundCompletion(float4(face * coverage),
+        float3(raw.rgb) / max(float(raw.a), .000001), float3(face.rgb) / max(float(face.a), .000001),
+        stroke, 1.0, -.3));
 }
 """

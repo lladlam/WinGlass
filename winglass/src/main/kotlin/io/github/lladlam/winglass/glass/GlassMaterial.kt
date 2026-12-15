@@ -3,6 +3,12 @@ package io.github.lladlam.winglass.glass
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -94,6 +100,49 @@ fun GlassSurface(
             adaptiveAppearance = appearance.adaptiveColorScheme && tint == Color.Unspecified,
             magnification = magnification,
             sampleTarget = sampleTarget,
+            content = content,
+        )
+    }
+}
+
+/** Shared press/drag springs preserve platform input and accessibility semantics. */
+@Composable
+internal fun desktopControlLift(interaction: InteractionSource): Float {
+    val pressed by interaction.collectIsPressedAsState()
+    val dragged by interaction.collectIsDraggedAsState()
+    val lift by animateFloatAsState(if (pressed || dragged) 1f else 0f,
+        spring(dampingRatio = .75f, stiffness = 720f), label = "WinGlass lens lift")
+    return lift
+}
+
+/** Desktop control lens. Fixed lift is also useful for device-parity fixtures. */
+@Composable
+fun GlassControlLens(
+    style: NativeControlLensStyle,
+    lift: Float,
+    modifier: Modifier = Modifier,
+    backdrop: Backdrop = LocalGlassBackdrop.current,
+    restingColor: Color = Color.Transparent,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val colors = LocalGlassColors.current
+    val appearance = LocalGlassAppearance.current
+    val t = if (appearance.liquidGlassEnabled && lift.isFinite()) lift.coerceIn(0f, 1f) else 0f
+    val coating = restingColor.copy(alpha = restingColor.alpha * (1f - .88f * t))
+    CompositionLocalProvider(LocalBackdropFrame provides backdrop.frame) {
+        OpticalGlassSurface(
+            modifier = modifier,
+            cornerRadius = 1000.dp,
+            blurRadius = 0.dp,
+            refraction = Dp.Unspecified,
+            tint = coating,
+            shape = ConvexCapsule,
+            fallbackColor = restingColor.compositeOver(colors.elevatedBackground),
+            magnification = 1f,
+            sampleTarget = null,
+            adaptiveAppearance = false,
+            spec = DesktopMaterialSpec(NavigationGlassMaterial.Clear, colors.isDark,
+                appearance.resolvedGlassDiffusion, false, style, lift),
             content = content,
         )
     }

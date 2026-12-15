@@ -4,6 +4,8 @@ package io.github.lladlam.winglass
 
 import io.github.lladlam.winglass.glass.GlassDiffusionFillWeights
 import io.github.lladlam.winglass.glass.NavigationGlassMaterial
+import io.github.lladlam.winglass.glass.NativeControlLensStyle
+import io.github.lladlam.winglass.glass.NativeControlForegroundFunctions
 import org.jetbrains.skia.FilterTileMode
 import org.jetbrains.skia.Paint
 import org.jetbrains.skia.Rect
@@ -29,6 +31,8 @@ internal data class DesktopMaterialSpec(
     val dark: Boolean,
     val diffusion: Float,
     val useNativeFace: Boolean,
+    val controlStyle: NativeControlLensStyle? = null,
+    val lift: Float = 0f,
 )
 
 internal data class DesktopOptics(
@@ -47,6 +51,12 @@ internal data class DesktopOptics(
     val black: Float,
     val white: Float,
     val luminanceRollOff: Float,
+    val dark: Boolean,
+    val clear: Boolean,
+    val controlKind: Float = 0f,
+    val lift: Float = 0f,
+    val belowAmount: Float = 0f,
+    val aberration: Float = 0f,
 )
 
 internal data class DesktopGlassLevel(val shader: Shader, val width: Int, val height: Int)
@@ -202,5 +212,31 @@ half4 opticalColor(float2 p, float sd, float2 normal) {
     float outerWeight = outerOpacity * clamp((sd + edgeWidth) / edgeWidth, 0.0, 1.0);
     if (outerWeight > 0.0) result = mix(result, opticalRay(p, sd, normal, lens.zw), half(outerWeight));
     return applyFaceResponse(result);
+}
+"""
+
+// The original spectral kernel and interpolation are kept; the Skia backing samples the
+// in-window scene instead of the Android HWUI portal/HardwareBuffer producer.
+internal const val DesktopControlOptics = """
+uniform float4 controlProfile; // small=1 / indicator=2; lift; lower field deflection; aberration magnitude
+
+half4 controlLensPlane(float2 p) {
+    float3 field = glassBoundaryField(p);
+    float magnitude = desktopDisplacement(field.x, lens.x, lens.y);
+    float below = desktopDisplacement(field.x, 1.0/(36.0*edgeWidth), -controlProfile.z);
+    // Approximate the processed plane with the shared Skia source pyramid.
+    return samplePyramid(p + field.yz * (magnitude + below), desktopLod(frosting.x));
+}
+float4 nativeControlForegroundSource(float2 p) { return float4(controlLensPlane(p)); }
+""" + NativeControlForegroundFunctions + """
+half4 controlLensColor(float2 p, float3 field) {
+    half4 base = controlLensPlane(p);
+    if (controlProfile.y <= 0.0 || controlProfile.w <= 0.0) return base;
+    float h = max(2.0*extent.y, .00001);
+    float4 spectral = nativeControlForegroundForRaster(p, float4(field, 1.0),
+        float4(1.0, 0.0, 0.0, 1.0), float3(0.0), float2(1.0, 0.0),
+        float3(controlProfile.w, -1.0, h/1.8), float2(.9659258262890683, -.2588190451025207),
+        float4(-h/5.0, 0.0, 1.0, 0.0), 1.0, 1.0);
+    return half4(spectral) + base * (1.0 - half(spectral.a));
 }
 """

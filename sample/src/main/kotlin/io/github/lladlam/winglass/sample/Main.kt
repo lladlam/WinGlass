@@ -29,16 +29,20 @@ import androidx.compose.ui.window.rememberWindowState
 import io.github.lladlam.winglass.GlassAppearance
 import io.github.lladlam.winglass.GlassBackdropHost
 import io.github.lladlam.winglass.GlassButton
-import io.github.lladlam.winglass.GlassSurface
+import io.github.lladlam.winglass.glass.GlassSurface
+import io.github.lladlam.winglass.glass.NavigationGlassMaterial
 import io.github.lladlam.winglass.WinGlassTheme
 
-fun main() = application {
+fun main(args: Array<String>) = application {
+    val optics = "--optics-fixture" in args
+    val darkFixture = "--dark" in args
+    val restingFixture = "--rest" in args
     Window(
         onCloseRequest = ::exitApplication,
-        title = "WinGlass",
-        state = rememberWindowState(width = 900.dp, height = 650.dp),
+        title = if (optics) "WinGlass optical fixture" else "WinGlass",
+        state = rememberWindowState(width = 900.dp, height = if (optics) 600.dp else 650.dp),
     ) {
-        DesktopCatalog()
+        if (optics) OpticalFixture(darkFixture, restingFixture) else DesktopCatalog()
     }
 }
 
@@ -54,8 +58,7 @@ internal fun MaterialGallery() {
             overlayContent = {
                 GlassSurface(
                     modifier = Modifier.align(Alignment.BottomCenter).padding(24.dp),
-                    blurRadius = 5.dp,
-                    refraction = 20.dp,
+                    material = NavigationGlassMaterial.RegularMedium,
                 ) {
                     Row(
                         modifier = Modifier.padding(10.dp),
