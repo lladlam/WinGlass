@@ -10,9 +10,13 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.asComposeCanvas
-import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.skiaCanvas
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import io.github.lladlam.winglass.glass.LocalBlurBackdrop
+import io.github.lladlam.winglass.glass.LocalGlassBackdrop
+import io.github.lladlam.winglass.glass.render.Backdrop
+import io.github.lladlam.winglass.ui.GlasmioOverlayHost
 import org.jetbrains.skia.FilterTileMode
 import org.jetbrains.skia.SamplingMode
 import org.jetbrains.skia.Shader
@@ -22,6 +26,10 @@ import kotlin.math.roundToInt
 internal class BackdropFrame {
     var sourceCoordinates: LayoutCoordinates? = null
     var shader: Shader? = null
+        set(value) {
+            field?.close()
+            field = value
+        }
     private var buffer: Surface? = null
 
     fun bufferFor(width: Int, height: Int): Surface {
@@ -34,6 +42,7 @@ internal class BackdropFrame {
     }
 
     fun releaseBuffer() {
+        shader = null
         buffer?.close()
         buffer = null
     }
@@ -53,21 +62,12 @@ fun GlassBackdropHost(
     overlayContent: @Composable BoxScope.() -> Unit,
 ) {
     val frame = remember { BackdropFrame() }
+    val backdrop = remember(frame) { Backdrop(frame) }
     val sample = !LocalGlassAppearance.current.reduceTransparency
     DisposableEffect(frame, sample) {
         onDispose { frame.releaseBuffer() }
     }
-    Box(
-        modifier.drawWithContent {
-            try {
-                drawContent()
-            } finally {
-                frame.shader?.close()
-                frame.shader = null
-            }
-        },
-        propagateMinConstraints = true,
-    ) {
+    GlasmioOverlayHost(modifier) {
         Box(
             Modifier.onGloballyPositioned { frame.sourceCoordinates = it }
                 .drawWithContent {
@@ -82,7 +82,7 @@ fun GlassBackdropHost(
                             drawContext.canvas = canvas
                         }
                         buffer.makeImageSnapshot().use { image ->
-                            canvas.nativeCanvas.drawImage(image, 0f, 0f)
+                            canvas.skiaCanvas.drawImage(image, 0f, 0f)
                             frame.shader = image.makeShader(
                                 FilterTileMode.CLAMP,
                                 FilterTileMode.CLAMP,
@@ -94,9 +94,14 @@ fun GlassBackdropHost(
                     }
                 },
             propagateMinConstraints = true,
-            content = sampledContent,
-        )
-        CompositionLocalProvider(LocalBackdropFrame provides frame) {
+        ) {
+            CompositionLocalProvider(LocalBlurBackdrop provides backdrop) { sampledContent() }
+        }
+        CompositionLocalProvider(
+            LocalBackdropFrame provides frame,
+            LocalGlassBackdrop provides backdrop,
+            LocalBlurBackdrop provides backdrop,
+        ) {
             Box(Modifier.matchParentSize(), content = overlayContent)
         }
     }

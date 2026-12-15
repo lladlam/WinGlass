@@ -3,3 +3,7 @@ WinGlass
 This project contains code adapted from Glasmio.
 Copyright 2026 NEORUAA (https://github.com/NEORUAA/Glasmio).
 The original Glasmio code is licensed under the Apache License, Version 2.0.
+
+The continuous corner geometry in the geometry package is adapted from
+Capsule 2.1.3 by Kyant (https://github.com/Kyant0/Capsule), licensed under
+the Apache License, Version 2.0.

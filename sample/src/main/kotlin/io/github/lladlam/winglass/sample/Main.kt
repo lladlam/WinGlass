@@ -38,12 +38,12 @@ fun main() = application {
         title = "WinGlass",
         state = rememberWindowState(width = 900.dp, height = 650.dp),
     ) {
-        Gallery()
+        DesktopCatalog()
     }
 }
 
 @Composable
-private fun Gallery() {
+internal fun MaterialGallery() {
     var refract by remember { mutableStateOf(true) }
     var opaque by remember { mutableStateOf(false) }
     var dark by remember { mutableStateOf(false) }

@@ -1,0 +1,129 @@
+package io.github.lladlam.winglass.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.currentCompositionLocalContext
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
+
+private class OverlayEntry(val draw: @Composable BoxScope.() -> Unit)
+private val LocalOverlays = staticCompositionLocalOf<MutableList<OverlayEntry>?> { null }
+
+@Composable
+internal fun GlasmioOverlayHost(modifier: Modifier, content: @Composable BoxScope.() -> Unit) {
+    val overlays = remember { mutableStateListOf<OverlayEntry>() }
+    CompositionLocalProvider(LocalOverlays provides overlays) {
+        Box(modifier, propagateMinConstraints = true) {
+            content()
+            overlays.toList().forEach { entry ->
+                key(entry) { Box(Modifier.matchParentSize(), content = entry.draw) }
+            }
+        }
+    }
+}
+
+/** Presents in the same Compose scene so the panel samples the live page underneath. */
+@Composable
+internal fun GlasmioOverlay(
+    dismiss: (() -> Unit)?,
+    pane: String = "",
+    dismissOnEscape: Boolean = true,
+    dismissOnOutsideClick: Boolean = dismiss != null,
+    dim: Color = Color.Transparent,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val overlays = LocalOverlays.current
+    val currentContent by rememberUpdatedState(content)
+    val currentDismiss by rememberUpdatedState(dismiss)
+    val currentDim by rememberUpdatedState(dim)
+    val currentPane by rememberUpdatedState(pane)
+    val escape by rememberUpdatedState(dismissOnEscape)
+    val outside by rememberUpdatedState(dismissOnOutsideClick)
+    val locals by rememberUpdatedState(currentCompositionLocalContext)
+    if (overlays == null) {
+        Popup(
+            onDismissRequest = currentDismiss,
+            properties = PopupProperties(focusable = currentDismiss != null, dismissOnBackPress = escape),
+        ) {
+            OverlayPane(currentDismiss, currentPane, escape, outside, currentDim, currentContent)
+        }
+    } else {
+        val entry = remember(overlays) {
+            OverlayEntry {
+                CompositionLocalProvider(locals) {
+                    OverlayPane(currentDismiss, currentPane, escape, outside, currentDim, currentContent)
+                }
+            }
+        }
+        DisposableEffect(overlays, entry) {
+            overlays.add(entry)
+            onDispose { overlays.remove(entry) }
+        }
+    }
+}
+
+@Composable
+private fun OverlayPane(
+    dismiss: (() -> Unit)?,
+    pane: String,
+    dismissOnEscape: Boolean,
+    dismissOnOutsideClick: Boolean,
+    dim: Color,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val focus = remember { FocusRequester() }
+    val onDismiss by rememberUpdatedState(dismiss)
+    val focusModifier = if (dismiss == null) Modifier else {
+        Modifier.focusRequester(focus).onPreviewKeyEvent {
+            if (dismissOnEscape && it.type == KeyEventType.KeyDown && it.key == Key.Escape) {
+                onDismiss?.invoke()
+                true
+            } else false
+        }.focusable()
+    }
+    Box(
+        Modifier.fillMaxSize().then(focusModifier).semantics {
+            if (pane.isNotEmpty()) paneTitle = pane
+        },
+    ) {
+        if (dismiss != null) {
+            Box(
+                Modifier.matchParentSize().background(dim).pointerInput(dismissOnOutsideClick) {
+                    detectTapGestures { if (dismissOnOutsideClick) onDismiss?.invoke() }
+                },
+            )
+        }
+        content()
+    }
+    if (dismiss != null) {
+        LaunchedEffect(focus) { focus.requestFocus() }
+    }
+}
+
+internal fun Modifier.blockOutsideTap(): Modifier = pointerInput(Unit) { detectTapGestures {} }

@@ -1,0 +1,243 @@
+package io.github.lladlam.winglass.ui
+
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.rememberTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
+import io.github.lladlam.winglass.core.IosTypography
+import io.github.lladlam.winglass.core.LocalGlassColors
+import io.github.lladlam.winglass.glass.GlassSurface
+import io.github.lladlam.winglass.glass.GlasmioMenuAnchorState
+import io.github.lladlam.winglass.glass.LocalBlurBackdrop
+import io.github.lladlam.winglass.glass.LocalGlassBackdrop
+import io.github.lladlam.winglass.glass.NavigationGlassMaterial
+import io.github.lladlam.winglass.glass.render.Backdrop
+import io.github.lladlam.winglass.icons.SfIcon
+import kotlin.math.roundToInt
+
+@Composable
+fun GlasmioMenu(
+    expanded: Boolean,
+    onExpandedChange: (Boolean) -> Unit,
+    itemCount: Int,
+    modifier: Modifier = Modifier,
+    backdrop: Backdrop = LocalBlurBackdrop.current,
+    forceBelowAnchor: Boolean = false,
+    centerHorizontally: Boolean = false,
+    alignToAnchorStart: Boolean = false,
+    expandFromAnchor: Alignment.Horizontal = Alignment.End,
+    menuAnchorState: GlasmioMenuAnchorState? = null,
+    onClosed: (() -> Unit)? = null,
+    anchor: @Composable () -> Unit,
+    content: @Composable ColumnScope.(Backdrop, close: () -> Unit) -> Unit,
+) {
+    Box(modifier) {
+        anchor()
+        GlassPopup(
+            expanded, { onExpandedChange(false) }, backdrop, menuAnchorState?.liveBounds,
+            preferredBelow = forceBelowAnchor, centerHorizontally = centerHorizontally,
+            alignStart = alignToAnchorStart || expandFromAnchor == Alignment.Start,
+            onClosed = onClosed,
+            maxHeight = (itemCount.coerceIn(1, 10) * 64 + 20).dp,
+        ) {
+            content(backdrop) { onExpandedChange(false) }
+        }
+    }
+    if (expanded && menuAnchorState != null) {
+        DisposableEffect(menuAnchorState) {
+            menuAnchorState.acquire()
+            onDispose { menuAnchorState.release() }
+        }
+    }
+}
+
+@Composable
+internal fun GlassPopup(
+    visible: Boolean,
+    onDismiss: () -> Unit,
+    backdrop: Backdrop,
+    anchor: Rect? = null,
+    preferredBelow: Boolean = false,
+    centerHorizontally: Boolean = false,
+    alignStart: Boolean = true,
+    focusable: Boolean = true,
+    onClosed: (() -> Unit)? = null,
+    maxWidth: Dp = 300.dp,
+    maxHeight: Dp = 480.dp,
+    sides: List<AnchoredSide> = emptyList(),
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val state = remember { MutableTransitionState(false) }
+    state.targetState = visible
+    val transition = rememberTransition(state)
+    val progress by transition.animateFloat(transitionSpec = { spring(dampingRatio = .82f, stiffness = 420f) }) {
+        if (it) 1f else 0f
+    }
+    val closed by rememberUpdatedState(onClosed)
+    val mounted = visible || state.currentState || !state.isIdle
+    if (!mounted) return
+    DisposableEffect(Unit) { onDispose { closed?.invoke() } }
+    val gap = with(LocalDensity.current) { 6.dp.roundToPx() }
+    val positioner = remember(anchor, preferredBelow, centerHorizontally, alignStart, gap, sides) {
+        GlasmioPopupPosition(anchor, preferredBelow, centerHorizontally, alignStart, gap, sides)
+    }
+    val viewport = LocalWindowInfo.current.containerDpSize.height
+    val usableHeight = if (viewport.value > 0f) minOf(maxHeight, (viewport - 16.dp).coerceAtLeast(48.dp))
+        else maxHeight
+    Popup(
+        popupPositionProvider = positioner,
+        onDismissRequest = onDismiss,
+        properties = PopupProperties(focusable = focusable),
+    ) {
+        GlassSurface(
+            Modifier.widthIn(min = minOf(maxWidth, 160.dp), max = maxWidth).graphicsLayer {
+                val open = progress.coerceIn(0f, 1f)
+                alpha = open
+                scaleX = .86f + .14f * open
+                scaleY = scaleX
+                transformOrigin = TransformOrigin(if (alignStart) 0f else 1f, 0f)
+            },
+            backdrop, NavigationGlassMaterial.RegularMedium, cornerRadius = 24.dp,
+        ) {
+            Column(
+                Modifier.heightIn(max = usableHeight).verticalScroll(rememberScrollState()).padding(6.dp),
+                content = content,
+            )
+        }
+    }
+}
+
+private class GlasmioPopupPosition(
+    val externalAnchor: Rect?,
+    val forceBelow: Boolean,
+    val center: Boolean,
+    val alignStart: Boolean,
+    val gap: Int,
+    val sides: List<AnchoredSide>,
+) : PopupPositionProvider {
+    override fun calculatePosition(
+        anchorBounds: IntRect,
+        windowSize: IntSize,
+        layoutDirection: LayoutDirection,
+        popupContentSize: IntSize,
+    ): IntOffset {
+        val anchor = externalAnchor?.let {
+            IntRect(it.left.roundToInt(), it.top.roundToInt(), it.right.roundToInt(), it.bottom.roundToInt())
+        } ?: anchorBounds
+        if (sides.isNotEmpty()) {
+            return placeAnchoredSurface(
+                anchor, IntRect(0, 0, windowSize.width, windowSize.height),
+                popupContentSize, sides, gap, 16,
+            ).body.topLeft
+        }
+        val width = popupContentSize.width
+        val height = popupContentSize.height
+        val x = when {
+            center -> anchor.left + (anchor.width - width) / 2
+            alignStart == (layoutDirection == LayoutDirection.Ltr) -> anchor.left
+            else -> anchor.right - width
+        }
+        val below = anchor.bottom + gap
+        val above = anchor.top - height - gap
+        val y = if (forceBelow || below + height <= windowSize.height || above < 0) below else above
+        return IntOffset(x.coerceIn(0, (windowSize.width - width).coerceAtLeast(0)),
+            y.coerceIn(0, (windowSize.height - height).coerceAtLeast(0)))
+    }
+}
+
+@Composable
+fun GlasmioMenuItem(
+    title: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    systemName: String? = null,
+    destructive: Boolean = false,
+    backdrop: Backdrop = LocalGlassBackdrop.current,
+    enabled: Boolean = true,
+    iconTint: Color? = null,
+    fontWeight: FontWeight? = null,
+    subtitle: String? = null,
+    reserveIconSpace: Boolean = true,
+    checked: Boolean? = null,
+) {
+    val colors = LocalGlassColors.current
+    val color = (if (destructive) colors.destructive else colors.content).copy(alpha = if (enabled) 1f else .42f)
+    Row(
+        modifier.fillMaxWidth().heightIn(min = 38.dp).clickable(enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (checked == true) SfIcon("checkmark", null, size = 16.dp, tint = color)
+        else if (checked == false) Spacer(Modifier.size(16.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, color = color, style = IosTypography.body, fontWeight = fontWeight)
+            if (subtitle != null) Text(subtitle, color = colors.secondaryContent, style = IosTypography.footnote)
+        }
+        if (systemName != null) SfIcon(systemName, null, size = 19.dp, tint = iconTint ?: color)
+        else if (reserveIconSpace) Spacer(Modifier.size(19.dp))
+    }
+}
+
+@Composable
+fun GlasmioMenuSwitchItem(
+    title: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    Row(
+        modifier.fillMaxWidth().padding(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(15.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(title, Modifier.weight(1f), style = IosTypography.body)
+        GlasmioSwitch(checked, onCheckedChange, enabled = enabled)
+    }
+}
+
+@Composable
+fun GlasmioMenuSeparator(modifier: Modifier = Modifier) =
+    HorizontalDivider(modifier.padding(vertical = 3.dp), color = LocalGlassColors.current.separator)
