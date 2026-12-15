@@ -14,7 +14,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.lladlam.winglass.GlassBackdropHost
-import io.github.lladlam.winglass.GlassSurface as DesktopGlassSurface
+import io.github.lladlam.winglass.OpticalGlassSurface
+import io.github.lladlam.winglass.DesktopMaterialSpec
 import io.github.lladlam.winglass.LocalBackdropFrame
 import io.github.lladlam.winglass.core.GlasmioTheme
 import io.github.lladlam.winglass.core.LocalGlassAppearance
@@ -62,7 +63,7 @@ fun GlassSurface(
     cornerRadius: Dp = GlasmioTheme.dimensions.regularCornerRadius,
     shape: Shape = ContinuousRoundedRectangle(cornerRadius),
     tint: Color = Color.Unspecified,
-    refraction: Dp = if (material == NavigationGlassMaterial.Clear) 18.dp else 14.dp,
+    refraction: Dp = Dp.Unspecified,
     sampleBackdrop: Boolean = true,
     magnification: Float = 1f,
     sampleTarget: Offset? = null,
@@ -75,13 +76,18 @@ fun GlassSurface(
         val base = if (material == NavigationGlassMaterial.Clear) 0.14f else 0.30f
         colors.elevatedBackground.copy(alpha = base + (diffusion - 0.5f) * 0.24f)
     }
+    val useNativeFace = tint == Color.Unspecified && !appearance.adaptiveColorScheme
     CompositionLocalProvider(LocalBackdropFrame provides (if (sampleBackdrop) backdrop.frame else null)) {
-        DesktopGlassSurface(
+        OpticalGlassSurface(
             modifier = modifier,
             cornerRadius = cornerRadius,
             blurRadius = material.frostRadius * (0.65f + diffusion * 0.7f),
             refraction = refraction,
-            tint = fill,
+            tint = if (useNativeFace) {
+                if (material == NavigationGlassMaterial.Clear) Color.Transparent
+                else regularGlassDiffusionFaceFill(colors.isDark, diffusion)
+            } else fill,
+            spec = DesktopMaterialSpec(material, colors.isDark, diffusion, useNativeFace),
             shape = shape,
             fallbackColor = if (tint == Color.Unspecified) colors.elevatedBackground
                 else tint.compositeOver(colors.elevatedBackground),

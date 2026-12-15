@@ -20,6 +20,13 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import io.github.lladlam.winglass.glass.NavigationGlassMaterial
+import io.github.lladlam.winglass.glass.clearGlassDiffusionBlurRadius
+import io.github.lladlam.winglass.glass.clearGlassDiffusionFillRadius
+import io.github.lladlam.winglass.glass.clearGlassDiffusionFillWeights
+import io.github.lladlam.winglass.glass.navigationGlassGeometryProfile
+import io.github.lladlam.winglass.glass.regularGlassDiffusionFillWeights
+import io.github.lladlam.winglass.glass.regularGlassDiffusionRollOff
 
 private class SurfacePlacement {
     var coordinates: LayoutCoordinates? = null
@@ -40,12 +47,56 @@ fun GlassSurface(
     adaptiveAppearance: Boolean = false,
     content: @Composable BoxScope.() -> Unit,
 ) {
+    OpticalGlassSurface(modifier, cornerRadius, blurRadius, refraction, tint, shape, fallbackColor,
+        magnification, sampleTarget, adaptiveAppearance, null, content)
+}
+
+@Composable
+internal fun OpticalGlassSurface(
+    modifier: Modifier,
+    cornerRadius: Dp,
+    blurRadius: Dp,
+    refraction: Dp,
+    tint: Color,
+    shape: Shape,
+    fallbackColor: Color,
+    magnification: Float,
+    sampleTarget: Offset?,
+    adaptiveAppearance: Boolean,
+    spec: DesktopMaterialSpec?,
+    content: @Composable BoxScope.() -> Unit,
+) {
     val appearance = LocalGlassAppearance.current
     val frame = LocalBackdropFrame.current
     val placement = remember { SurfacePlacement() }
     val surface = modifier.onGloballyPositioned { placement.coordinates = it }
         .drawWithCache {
             val radius = cornerRadius.toPx().coerceIn(0f, size.minDimension / 2f)
+            val optics = spec?.let {
+                val profile = navigationGlassGeometryProfile(size.minDimension / density, it.material)
+                val clear = it.material == NavigationGlassMaterial.Clear
+                val blur = if (clear) clearGlassDiffusionBlurRadius(profile.blurRadius * density, it.diffusion)
+                    else profile.blurRadius * density
+                val fillRadius = if (!it.useNativeFace) 0f else if (clear)
+                    clearGlassDiffusionFillRadius(density, it.diffusion) else blur * (8f / 5f)
+                val fillWeights = if (clear) clearGlassDiffusionFillWeights(1f, it.diffusion)
+                    else regularGlassDiffusionFillWeights(if (it.dark) 1f else 0f, 1f, it.diffusion)
+                val innerAmount = if (!appearance.liquidGlassEnabled) 0f
+                    else if (refraction.value.isFinite()) refraction.toPx() else profile.innerAmount * density
+                val wide = it.material == NavigationGlassMaterial.RegularMedium ||
+                    it.material == NavigationGlassMaterial.RegularLarge
+                val rollOff = if (!clear && it.dark) (if (wide) .65f else .4f) else 0f
+                DesktopOptics(
+                    profile.innerHeight * density, -innerAmount, profile.outerHeight * density,
+                    profile.outerAmount * density, if (!clear && innerAmount != 0f) .6f else 0f,
+                    profile.mainBlurDistance0, profile.mainBlurAlpha0, profile.mainBlurAlpha1,
+                    blur, fillRadius, fillWeights,
+                    if (!it.useNativeFace) 0f else if (clear) 1.06f else if (it.dark) 1.3f else 1.2f,
+                    if (clear || it.dark) .125f else .4f,
+                    if (clear) 1.08f else if (it.dark) 1.125f else 1.03f,
+                    regularGlassDiffusionRollOff(rollOff, diffusion = it.diffusion),
+                )
+            }
             val outline = shape.createOutline(size, layoutDirection, this)
             val mask = when (outline) {
                 is Outline.Rectangle -> Path().apply { addRect(outline.rect) }
@@ -71,6 +122,8 @@ fun GlassSurface(
                             magnification = magnification,
                             sampleTarget = sampleTarget,
                             adaptiveAppearance = adaptiveAppearance,
+                            optics = optics,
+                            frame = frame,
                         )
                     } else {
                         drawRect(fallbackColor)

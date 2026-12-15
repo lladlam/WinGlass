@@ -15,6 +15,13 @@ import org.jetbrains.skia.RuntimeShaderBuilder
 import org.jetbrains.skia.Shader
 
 private val glassEffect by lazy { RuntimeEffect.makeForShader(GlassShader) }
+private val nativeGlassEffects = Array(DesktopGlassMaxLevels + 1) { count ->
+    lazy { RuntimeEffect.makeForShader(desktopOpticalShader(count)) }
+}
+
+internal fun desktopOpticalShader(levels: Int): String =
+    GlassUniforms + GlassGeometry + desktopGlassSamplingSource(levels) + DesktopOpticalTransfer +
+        desktopGlassMain("opticalColor(xy, distance, outward)")
 
 internal fun DrawScope.drawGlass(
     backdrop: Shader,
@@ -27,6 +34,8 @@ internal fun DrawScope.drawGlass(
     magnification: Float = 1f,
     sampleTarget: Offset? = null,
     adaptiveAppearance: Boolean = false,
+    optics: DesktopOptics? = null,
+    frame: BackdropFrame? = null,
 ) {
     val sameRoot = source.findRootCoordinates() === surface.findRootCoordinates()
     fun map(position: Offset): Offset = if (sameRoot) source.localPositionOf(surface, position)
@@ -44,16 +53,41 @@ internal fun DrawScope.drawGlass(
     val sampleCenter = if (sampleTarget == null) origin + axisX * halfWidth + axisY * halfHeight
         else source.windowToLocal(sampleTarget)
     val sampleOrigin = sampleCenter - (axisX * halfWidth + axisY * halfHeight) / zoom
+    if (!sampleOrigin.isValid()) {
+        drawRoundRect(tint.copy(alpha = 1f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(corner))
+        return
+    }
     val color = tint.convert(ColorSpaces.Srgb)
-    RuntimeShaderBuilder(glassEffect).use { builder ->
+    val src = frame?.sourceLevel()
+    val native = optics?.takeIf { src != null }
+    val levels = if (native != null && src != null) {
+        frame.opticalMips.levels(src, desktopGlassRequiredLevel(native.blurRadius, native.fillRadius))
+    } else emptyList()
+    val effect = if (native != null) nativeGlassEffects[levels.size].value else glassEffect
+    RuntimeShaderBuilder(effect).use { builder ->
         builder.child("backdrop", backdrop)
         builder.uniform("origin", sampleOrigin.x, sampleOrigin.y)
         builder.uniform("axisX", axisX.x / zoom, axisX.y / zoom)
         builder.uniform("axisY", axisY.x / zoom, axisY.y / zoom)
         builder.uniform("extent", halfWidth, halfHeight)
         builder.uniform("corner", corner)
-        builder.uniform("blur", blur)
-        builder.uniform("refraction", refraction)
+        if (native != null && src != null) {
+            levels.forEachIndexed { index, level ->
+                builder.child("mip${index + 1}", level.shader)
+                builder.uniform("mipScale${index + 1}",
+                    level.width.toFloat() / src.width, level.height.toFloat() / src.height)
+            }
+            builder.uniform("lens", 1f / native.innerHeight, native.innerAmount,
+                1f / native.outerHeight, native.outerAmount)
+            builder.uniform("frosting", native.blurRadius, native.blurDistance, native.blurAlpha0, native.blurAlpha1)
+            builder.uniform("fillRecipe", native.fillRadius, native.fillWeights.darken,
+                native.fillWeights.lighten, native.fillWeights.normal)
+            builder.uniform("outerOpacity", native.outerOpacity)
+            builder.uniform("faceResponse", native.saturation, native.black, native.white, native.luminanceRollOff)
+        } else {
+            builder.uniform("blur", blur)
+            builder.uniform("refraction", refraction)
+        }
         builder.uniform("edgeWidth", 1.dp.toPx())
         builder.uniform("tint", color.red, color.green, color.blue, color.alpha)
         builder.uniform("adaptive", if (adaptiveAppearance) 1f else 0f)
@@ -66,15 +100,13 @@ internal fun DrawScope.drawGlass(
     }
 }
 
-private const val GlassShader = """
+private const val GlassUniforms = """
 uniform shader backdrop;
 uniform float2 origin;
 uniform float2 axisX;
 uniform float2 axisY;
 uniform float2 extent;
 uniform float corner;
-uniform float blur;
-uniform float refraction;
 uniform float edgeWidth;
 uniform float4 tint;
 uniform float adaptive;
@@ -83,25 +115,21 @@ half4 sampleBackdrop(float2 position) {
     return backdrop.eval(origin + axisX * position.x + axisY * position.y);
 }
 
+"""
+
+private const val GlassGeometry = """
 float roundedDistance(float2 point) {
     float2 edge = abs(point) - extent + corner;
     return length(max(edge, 0.0)) + min(max(edge.x, edge.y), 0.0) - corner;
 }
 
-half4 main(float2 xy) {
-    float2 point = xy - extent;
-    float distance = roundedDistance(point);
-    float coverage = 1.0 - smoothstep(-0.5, 0.5, distance);
-    if (coverage <= 0.0) return half4(0.0);
+"""
 
-    float2 edge = abs(point) - extent + corner;
-    float2 positiveNormal = max(edge, 0.0);
-    if (dot(positiveNormal, positiveNormal) == 0.0) {
-        positiveNormal = edge.x > edge.y ? float2(1.0, 0.0) : float2(0.0, 1.0);
-    }
-    float2 outward = normalize(positiveNormal) *
-        float2(point.x < 0.0 ? -1.0 : 1.0, point.y < 0.0 ? -1.0 : 1.0);
+private val GlassShader = GlassUniforms + GlassGeometry + """
+uniform float blur;
+uniform float refraction;
 
+half4 legacyColor(float2 xy, float distance, float2 outward) {
     // Port of Glasmio's nativeGlassDisplacement (Copyright 2026 NEORUAA, Apache-2.0).
     float rim = max(1.0, min(min(extent.x, extent.y), 12.0 * edgeWidth));
     float u = clamp(-distance / rim, 0.0, 1.0);
@@ -120,6 +148,26 @@ half4 main(float2 xy) {
              + sampleBackdrop(sample + float2( blur, -blur))
              + sampleBackdrop(sample + float2(-blur, -blur))) * 0.0625;
     }
+    return color;
+}
+""" + desktopGlassMain("legacyColor(xy, distance, outward)")
+
+private fun desktopGlassMain(face: String) = """
+half4 main(float2 xy) {
+    float2 point = xy - extent;
+    float distance = roundedDistance(point);
+    float coverage = 1.0 - smoothstep(-0.5, 0.5, distance);
+    if (coverage <= 0.0) return half4(0.0);
+
+    float2 edge = abs(point) - extent + corner;
+    float2 positiveNormal = max(edge, 0.0);
+    if (dot(positiveNormal, positiveNormal) == 0.0) {
+        positiveNormal = edge.x > edge.y ? float2(1.0, 0.0) : float2(0.0, 1.0);
+    }
+    float2 outward = normalize(positiveNormal) *
+        float2(point.x < 0.0 ? -1.0 : 1.0, point.y < 0.0 ? -1.0 : 1.0);
+
+    half4 color = $face;
     float3 overlay = tint.rgb;
     if (adaptive > 0.0) {
         half4 center = sampleBackdrop(extent);

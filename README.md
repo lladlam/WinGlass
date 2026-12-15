@@ -62,7 +62,7 @@ WinGlassTheme {
 
 这是 Windows 桌面实现，不是 Android 应用的打包或安卓模拟层。
 
-- Glasmio 的 Android `RuntimeShader`/`RenderEffect`/HardwareBuffer/AGSL 管线不能直接加载到 Windows。WinGlass 用共享 Skia 背景快照和运行时着色器实现实时模糊、圆角裁切、边缘折射和高光；材质变体保留测量参数，但光学结果**并非原版逐像素一致**，也不包括原项目的 HDR、原生 mip 图集、完整液态菜单融合和可变字体图标字形。
+- Glasmio 的 Android `RuntimeShader`/`RenderEffect`/HardwareBuffer/AGSL 管线不能直接加载到 Windows。WinGlass 用共享 Skia 背景快照和运行时着色器实现实时模糊、圆角裁切、边缘折射和高光；材质变体保留测量参数，但光学结果**并非原版逐像素一致**（见 [光学对齐实验](OPTICS-PARITY.zh-CN.md)），也不包括原项目的 HDR、原生 mip 图集、完整液态菜单融合和可变字体图标字形。
 - 窗口背景采样限于 WinGlass 的 `GlassBackdropHost`。系统级弹出窗口、Android 输入法、系统状态栏、灵动岛/刘海修复和系统返回手势没有 Windows 等价实现；桌面端保留 Esc 关闭、鼠标滚轮、鼠标/触控拖动和本地首选项。
 - “全部”指仓库中已有的主要控件类别、主题、交互与导航流程都提供了桌面入口和演示；Android 专用的平台胶水及未移植的逐帧 GPU 素材不等价迁移。外置 Apple 字体、SF Symbols 字形和示例壁纸未复制进库；演示使用 Windows 默认字体与 Material 回退图标，SF 字体名仅作为可选宿主资源解析。
 - 自适应和纸面运动参数（滚动、弹性拖拽排序、Sheet 连续停靠、Navigation 3 停留/退出、关闭手势仲裁等）来自上游搬运代码及测试；GPU 图像效果是新实现。

@@ -27,10 +27,18 @@ internal class BackdropFrame {
     var sourceCoordinates: LayoutCoordinates? = null
     var shader: Shader? = null
         set(value) {
+            opticalMips.clearFrame()
             field?.close()
             field = value
         }
     private var buffer: Surface? = null
+    val opticalMips = DesktopGlassMipPyramid()
+
+    fun sourceLevel(): DesktopGlassLevel? {
+        val source = shader ?: return null
+        val surface = buffer ?: return null
+        return DesktopGlassLevel(source, surface.width, surface.height)
+    }
 
     fun bufferFor(width: Int, height: Int): Surface {
         val current = buffer
@@ -43,6 +51,7 @@ internal class BackdropFrame {
 
     fun releaseBuffer() {
         shader = null
+        opticalMips.close()
         buffer?.close()
         buffer = null
     }
