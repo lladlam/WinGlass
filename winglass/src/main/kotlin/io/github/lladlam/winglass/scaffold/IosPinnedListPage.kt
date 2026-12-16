@@ -251,6 +251,12 @@ fun rememberGlasmioGridCollapseProgress(
 )
 
 /**
+ * Lets a navigation host draw one toolbar above all moving pages while each pinned page
+ * retains its original body insets, scrolling and page-local edge material.
+ */
+val LocalGlasmioExternalPinnedToolbar = androidx.compose.runtime.staticCompositionLocalOf { false }
+
+/**
  * Fixed iOS navigation bar over a progressively blurred scroll source.
  *
  * The scrolling layer exports its rendered result to a dedicated backdrop. The toolbar is kept
@@ -592,7 +598,7 @@ fun GlasmioPinnedPage(
                         },
                 )
                 val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-                GlasmioTopBar(
+                if (!LocalGlasmioExternalPinnedToolbar.current) GlasmioTopBar(
                     title = title,
                     subtitle = subtitle,
                     collapseProgressProvider = collapseProgressProvider ?: { collapseProgress },

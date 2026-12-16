@@ -88,8 +88,12 @@ fun GlasmioMenu(
     val motion = remember { LiquidMenuMorphMotion() }
     val morphing = remember { mutableStateOf(false) }
     val appearance = LocalGlassAppearance.current
-    val liquid = hasGlasmioOverlayHost() && backdrop.frame != null && appearance.liquidGlassEnabled &&
-        !appearance.reduceTransparency && source != null && source.width > 0 && source.height > 0
+    val stack = LocalDesktopCascadeVisual.current
+    val cascadeMetrics = LocalDesktopCascadeMetrics.current
+    val paneTitle = LocalDesktopCascadeTitle.current
+    val refracting = backdrop.frame != null && appearance.liquidGlassEnabled && !appearance.reduceTransparency
+    val liquid = hasGlasmioOverlayHost() && (stack != null || refracting) &&
+        source != null && source.width > 0 && source.height > 0
     val isVisible = rememberUpdatedState(expanded && liquid)
     val acceptsDrag = rememberUpdatedState(expanded)
     val drag = remember { DesktopMenuDragSession { acceptsDrag.value } }
@@ -97,21 +101,23 @@ fun GlasmioMenu(
         DesktopMenuAnchorPortal({ isVisible.value || morphing.value }, { morphing.value })
     }
     DisposableEffect(anchorPortal) { onDispose { anchorPortal.close() } }
-    val maxHeight = (itemCount.coerceIn(1, 10) * 64 + 20).dp
+    val maxHeight = cascadeMetrics?.height ?: (itemCount.coerceIn(1, 10) * 64 + 20).dp
     val start = alignToAnchorStart || expandFromAnchor == Alignment.Start
     Box(modifier.onGloballyPositioned { bounds = it.boundsInWindow() }) {
         Box(Modifier.graphicsLayer {
-            alpha = if (liquid && morphing.value) motion.frame.sourceOpacity else 1f
+            alpha = if (liquid && stack == null && morphing.value) motion.frame.sourceOpacity else 1f
         }) {
             CompositionLocalProvider(
-                LocalMenuAnchorPortal provides anchorPortal,
+                LocalMenuAnchorPortal provides anchorPortal.takeIf { stack == null },
                 LocalDesktopMenuDrag provides drag,
             ) { anchor() }
         }
         if (liquid) {
             DesktopLiquidMenu(expanded, { onExpandedChange(false) }, backdrop, source,
                 forceBelowAnchor, centerHorizontally, start, maxHeight, onClosed = onClosed, motion = motion, mounted = morphing,
-                anchorPortal = anchorPortal, drag = drag,
+                maxWidth = cascadeMetrics?.width ?: 300.dp, padding = if (cascadeMetrics != null) CascadePadding else 6.dp,
+                pane = paneTitle, anchorPortal = anchorPortal.takeIf { refracting && stack == null },
+                drag = drag, rear = stack, renderOptics = refracting,
             ) {
                 CompositionLocalProvider(LocalDesktopMenuDrag provides drag) {
                     content(backdrop) { onExpandedChange(false) }
@@ -123,6 +129,7 @@ fun GlasmioMenu(
             alignStart = start,
             onClosed = onClosed,
             maxHeight = maxHeight,
+            maxWidth = cascadeMetrics?.width ?: 300.dp,
             drag = drag,
         ) {
             CompositionLocalProvider(LocalDesktopMenuDrag provides drag) {
@@ -266,10 +273,11 @@ fun GlasmioMenuItem(
     checked: Boolean? = null,
 ) {
     val colors = LocalGlassColors.current
+    val interactive = enabled && LocalDesktopCascadeItemInteractive.current
     val color = (if (destructive) colors.destructive else colors.content).copy(alpha = if (enabled) 1f else .42f)
     Row(
-        modifier.fillMaxWidth().heightIn(min = 38.dp).desktopMenuDragTarget(enabled, onClick)
-            .clickable(enabled, role = Role.Button, onClick = onClick)
+        modifier.fillMaxWidth().heightIn(min = 38.dp).desktopMenuDragTarget(interactive, onClick)
+            .clickable(interactive, role = Role.Button, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,

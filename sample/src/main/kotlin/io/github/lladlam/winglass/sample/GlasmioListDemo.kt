@@ -42,6 +42,7 @@ internal fun GlasmioListDemo() {
     var swipeRevealed by remember { mutableStateOf(false) }
     var swipeVisible by rememberSaveable { mutableStateOf(true) }
     var result by rememberSaveable { mutableStateOf("") }
+    var listOptions by remember { mutableStateOf(false) }
     val colors = LocalGlassColors.current
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
@@ -64,18 +65,37 @@ internal fun GlasmioListDemo() {
             }
         }
     }
+    val pageControls = LocalPortHeaderActionBinding.current
+    LaunchedEffect(pageControls?.active) { if (pageControls?.active == false) listOptions = false }
+    val headerActions: PortHeaderActions = { interactive ->
+        GlasmioIconButton("arrow.clockwise", "Refresh", refresh,
+            modifier = Modifier.testTag("port-lists-refresh"), enabled = interactive && !refreshing)
+        GlasmioIconButton(if (grid) "list.bullet" else "rectangle.grid.2x2", if (grid) "Show list" else "Show grid",
+            { grid = !grid }, modifier = Modifier.testTag("port-lists-layout"), enabled = interactive)
+        if (!interactive) GlasmioButton({}, Modifier.height(44.dp), enabled = false, size = GlasmioButtonSize.Small) { Text("List Options") }
+        else GlasmioCascadingMenu(listOptions, { listOptions = it }, title = "List Options",
+            headerActions = listOf(
+                GlasmioCascadingMenuItem("Refresh", systemName = "arrow.clockwise",
+                    enabled = !refreshing, onClick = refresh),
+            ), items = listOf(
+                GlasmioCascadingMenuItem("List", systemName = "list.bullet", checked = !grid,
+                    subtitle = "Rows and grouped sections", onClick = { grid = false }),
+                GlasmioCascadingMenuItem("Grid", systemName = "rectangle.grid.2x2",
+                    checked = grid, subtitle = "Adaptive cards", onClick = { grid = true }),
+                GlasmioCascadingMenuItem("Unavailable", separatorBefore = true,
+                    subtitle = "Disabled example", enabled = false),
+            )) {
+            GlasmioButton({ listOptions = true }, Modifier.height(44.dp), size = GlasmioButtonSize.Small) {
+                Text("List Options")
+            }
+        }
+    }
+    val toolbarBound = bindPortHeaderActions(headerActions)
     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
         Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically) {
             Text("Lists", style = lerp(IosTypography.largeTitle, IosTypography.headline, collapse.coerceIn(0f, 1f)))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                GlasmioButton(refresh, enabled = !refreshing, size = GlasmioButtonSize.Small) {
-                    SfIcon("arrow.clockwise", "Refresh", size = 18.dp)
-                }
-                GlasmioButton({ grid = !grid }, size = GlasmioButtonSize.Small) {
-                    SfIcon(if (grid) "list.bullet" else "rectangle.grid.2x2", if (grid) "Show list" else "Show grid", size = 18.dp)
-                }
-            }
+            if (!toolbarBound) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { headerActions(true) }
         }
         if (result.isNotEmpty()) GlasmioGroupedTableFooter(result)
         GlasmioPullToRefreshBox(refreshing, refresh, Modifier.fillMaxSize()) {

@@ -1,6 +1,6 @@
 # Glasmio 全 UI 移植闸门
 
-源版本：Glasmio `c0c1950b757e48cba9e44ec153e54452b48d37a3`。工作基线为 WinGlass GitHub `38b04e940d0262c281cd7733d0bf5a8bf8a0fbc6`。本轮未推送；全部验收前不更新 `main`。
+源版本：Glasmio `c0c1950b757e48cba9e44ec153e54452b48d37a3`。当前 GitHub `main` 是已推送的验收进度版 `0206fd6213497174a7869b8a0ea8c480380274c9`。`38b04e940d0262c281cd7733d0bf5a8bf8a0fbc6` 仅为兼容旧存档的补丁基线。后续级联转场、菜单分组、固定顶栏和共享顶栏工作稿尚未推送。
 
 ## 本轮代码和可运行入口
 
@@ -11,13 +11,14 @@
 | 浮动搜索 | [实际入口形变](OPTICS-FLOATING-SEARCH.zh-CN.md) | 同一弹簧从搜索图标的窗口坐标出发；原页面保留；Linux 实测输入、筛选、Esc、取消和打开结果。 |
 | 目录进退场 | [实际目录导航](OPTICS-CATALOG-NAVIGATION.zh-CN.md) | 标签独立栈与保存状态；同栈弹簧、短拖取消、长拖提交，搜索结果回到来源页。 |
 | 目录标题与滚动 | [固定顶栏与底栏交接](OPTICS-CATALOG-PINNED-HEADER.zh-CN.md) | 真实目录的大／小标题、独立采样的滚动边缘和当前页的底栏驱动。 |
+| 共享顶栏与返回交接 | [目录共享顶栏](OPTICS-CATALOG-SHARED-HEADER.zh-CN.md) | 动作留在固定视口，源／目标输入单一归属，复用自适应背板；原版标题随场景变换和分组动作形变尚待逐帧复刻。 |
 | 专用音量条 | `:sample:run --args="--volume-fixture"` | 原版 52dp 音量胶囊，拖动立即预览，图标分档、纵向手势让权、RTL、禁用；深浅两色实际操作；不读写操作系统音量 |
 | 自适应滑杆／分段 | [真实跨区手势](OPTICS-ADAPTIVE-SEGMENTED.zh-CN.md) | 一套布局和手势平面，Adaptive 实时值及横跨到邻项；普通模式松手才提交。 |
 | 文本与图标按钮 | `:sample:run --args="--button-fixture"` | 按压抬升、拖动弯曲、松手弹簧、高光合成；Linux 深浅两色实测按住、拖动、释放、点击、禁用、键盘和长按回调 |
 | 开关、普通滑杆、分段和导航标签 | ControlMotionFixtureRunner / 示例 Controls | Linux 深浅两色实测状态变化。保留静止的手势平面、滚动让权、连续位置/宽度弹簧和可抓取的抬起前景；仍需对照 Android 底部层及选中态 portal |
 | 工具栏与搜索 | `:sample:run --args="--toolbar-fixture"` | 折叠标题明暗、字号/边缘渐隐、编辑框与取消键阶段展开、动作组距离场；Linux 深浅两色输入、Enter、Esc |
 | 固定列表与导航 | `:sample:run --args="--scaffold-fixture"` | Linux 两色滚轮折叠/展开、浮动搜索输入、Enter 提交、Esc；自适应标签/侧栏改用上游帧轨迹，后续需逐帧对照 |
-| 菜单锚点与级联手势 | `:sample:run --args="--menu-fixture --cascade"` | Linux 实际鼠标：按住开菜单、划过子项停留 500 ms 展开、移开取消、连续拖入子菜单松手提交；静止松手不误触；Shift+F10 与两级 Escape 验证。真实目录 Menus 新增[面板弹性跟手与回弹](OPTICS-MENU-PANEL.zh-CN.md)。Windows 触屏及源端同帧未验证。 |
+| 菜单锚点与级联手势 | `:sample:run --args="--menu-fixture --cascade"` | Linux 实际鼠标：按住开菜单、划过子项停留 500 ms 展开、移开取消、连续拖入子菜单松手提交；静止松手不误触；Shift+F10 与两级 Escape 验证。真实目录 Menus 新增[面板弹性跟手与回弹](OPTICS-MENU-PANEL.zh-CN.md)，以及[父子菜单原地过渡](OPTICS-CASCADE-REVEAL.zh-CN.md)、[顶部操作区和分组](OPTICS-CASCADE-CONTENT.zh-CN.md)。 Lists 与 Menus 增加[固定顶栏动作绑定](OPTICS-CATALOG-PINNED-ACTIONS.zh-CN.md)。Windows 触屏及源端同帧未验证。 |
 | 示例目录 | `:sample:run --args="--glasmio-catalog"` | 源路由、容量、搜索条、主题设置、动作页与主要示例内容；默认 900×650 的滚动和实时搜索已在普通及降低透明度模式实测；程序化底图不是 Apple 原始壁纸，字体与部分系统图案不打包；桌面 Draw Metrics 记录实际 Compose 绘制次数与慢帧 CPU 录制用时，不主动请求连续动画帧，不是 GPU 呈现 FPS |
 | 消息预览与 Tapback | [消息验收清单](OPTICS-MESSAGE-CONTEXT.zh-CN.md) | 所有权限定在应用内原锚点绘制层；明色 Linux 已验证文图、两类退出与选中后取消；暗色右键、长按、复制也已实测。原生 Tapback 图案未分发。 |
 | 文本编辑与放大镜 | [文本编辑验收](OPTICS-TEXT-EDITING.zh-CN.md) | Linux 深浅两色真实鼠标已跑通拖选、带原选区的放大、剪切／复制／粘贴、二级菜单和退出；急反向、闭合期间重新拖选与 245px 窄窗已实测；原版触控与逐帧仍待验。 |

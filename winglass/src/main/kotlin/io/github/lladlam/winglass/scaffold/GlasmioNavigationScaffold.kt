@@ -181,6 +181,55 @@ fun GlasmioNavigationScaffold(
     )
 }
 
+/**
+ * One stationary toolbar plane for applications with custom, independently anchored controls.
+ * [interactiveEntry] is an additional ownership guard for the interval between the back-stack
+ * update and the navigation effect publishing its next motion frame.
+ *
+ * Inactive endpoints may render visual controls, but must not mount focus targets or menu anchors.
+ */
+@Composable
+fun GlasmioPinnedNavigationHeader(
+    motion: GlasmioHeaderMotion,
+    interactiveEntry: Any?,
+    modifier: Modifier = Modifier,
+    chrome: @Composable (entryKey: Any, interactive: Boolean) -> Unit,
+) {
+    val topInsets = WindowInsets.glasmioPageHeaderInsets
+    val frame by motion.frame
+    val progress = rememberHeaderProgress(frame)
+    val endpoints = pinnedHeaderEndpoints(frame, progress, interactiveEntry)
+    Box(modifier.fillMaxWidth().windowInsetsPadding(topInsets)) {
+        for (endpoint in endpoints) key(endpoint.key) {
+            Box(
+                Modifier.fillMaxWidth().graphicsLayer { alpha = endpoint.alpha }
+                    .then(if (endpoint.interactive) Modifier else Modifier.clearAndSetSemantics { hideFromAccessibility() }),
+            ) { chrome(endpoint.key, endpoint.interactive) }
+        }
+    }
+}
+
+internal data class PinnedHeaderEndpoint(val key: Any, val alpha: Float, val interactive: Boolean)
+
+internal fun pinnedHeaderEndpoints(
+    frame: GlasmioNavigationFrame,
+    progress: Float,
+    interactiveEntry: Any?,
+): List<PinnedHeaderEndpoint> {
+    val from = frame.fromEntryKey
+    val to = frame.toEntryKey
+    val fromOwnsInput = frame.phase == GlasmioNavigationPhase.Tracking ||
+        frame.phase == GlasmioNavigationPhase.Canceling
+    val owner = (if (fromOwnsInput) from else to).takeIf { it == interactiveEntry }
+    if (frame.phase == GlasmioNavigationPhase.Idle || from == to)
+        return listOf(PinnedHeaderEndpoint(to, 1f, to == owner))
+    val p = progress.coerceIn(0f, 1f)
+    return listOf(
+        PinnedHeaderEndpoint(from, 1f - p, from == owner),
+        PinnedHeaderEndpoint(to, p, to == owner),
+    ).filter { it.alpha > 0f || it.interactive }
+}
+
 @Composable
 private fun rememberHeaderProgress(frame: GlasmioNavigationFrame): Float {
     val motion = remember(frame.transitionId) {
@@ -192,8 +241,8 @@ private fun rememberHeaderProgress(frame: GlasmioNavigationFrame): Float {
         when (frame.phase) {
             GlasmioNavigationPhase.Idle -> motion.snapTo(1f)
             GlasmioNavigationPhase.Tracking -> motion.snapTo(frame.gestureProgress.coerceIn(0f, 1f))
-            GlasmioNavigationPhase.Settling -> motion.animateTo(1f, spring, frame.gestureVelocity)
-            GlasmioNavigationPhase.Canceling -> motion.animateTo(0f, spring, frame.gestureVelocity)
+            GlasmioNavigationPhase.Settling -> motion.animateTo(1f, spring, frame.gestureVelocity.takeIf(Float::isFinite)?.coerceIn(-8f, 8f) ?: 0f)
+            GlasmioNavigationPhase.Canceling -> motion.animateTo(0f, spring, frame.gestureVelocity.takeIf(Float::isFinite)?.coerceIn(-8f, 8f) ?: 0f)
         }
     }
     return when (frame.phase) {

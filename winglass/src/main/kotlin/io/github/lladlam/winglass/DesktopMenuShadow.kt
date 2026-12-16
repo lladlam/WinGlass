@@ -36,12 +36,13 @@ half4 main(float2 point) {
 
 private val menuExteriorMask by lazy { RuntimeEffect.makeForShader(desktopMenuShadowShader) }
 
-internal fun DrawScope.drawDesktopMenuShadow(menu: DesktopMenuGeometry) {
+internal fun DrawScope.drawDesktopMenuShadow(menu: DesktopMenuGeometry, alpha: Float = 1f) {
+    if (alpha <= 0f) return
     // RegularMedium uses the calibrated 24pt / 0.60 shadow profile; render alpha is 0.3 times profile.
     val bounds = menu.paintBounds.inflate(57f * density)
     RuntimeShaderBuilder(menuExteriorMask).use { builder ->
         builder.bindMenuGeometry(menu)
-        builder.uniform("shadowSpec", 8f * density, 1f / (24f * density), .18f, 0f)
+        builder.uniform("shadowSpec", 8f * density, 1f / (24f * density), .18f * alpha.coerceAtMost(1f), 0f)
         builder.makeShader().use { shader ->
             Paint().use { paint ->
                 paint.shader = shader

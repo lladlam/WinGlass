@@ -111,6 +111,10 @@ val LocalGlasmioNavigationLayout = staticCompositionLocalOf { GlasmioNavigationL
 val LocalGlasmioTabBarBounds = staticCompositionLocalOf<State<Rect?>> { mutableStateOf(null) }
 val LocalGlasmioSidebarExpanded = staticCompositionLocalOf { false }
 
+/** Optional chrome drawn above the measured content with the same clean adaptive backdrop. */
+val LocalGlasmioAdaptiveContentOverlay = staticCompositionLocalOf<(@Composable BoxScope.(PaddingValues) -> Unit)?> { null }
+
+
 @Composable
 fun Modifier.glasmioAdaptiveContent(): Modifier = windowInsetsPadding(LocalGlasmioSidebarInsets.current)
 
@@ -206,6 +210,7 @@ fun <T> GlasmioAdaptiveNavigationScaffold(
             },
             overlayContent = {
                 val backdrop = LocalGlassBackdrop.current
+                LocalGlasmioAdaptiveContentOverlay.current?.invoke(this, inset)
                 // Endpoints stay measured while the hosted controls are visible only at rest.
                 // State changes can therefore retarget a moving spring without waiting for layout.
                 if (preferMorph) {

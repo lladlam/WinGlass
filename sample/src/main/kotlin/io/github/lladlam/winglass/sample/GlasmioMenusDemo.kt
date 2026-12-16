@@ -15,6 +15,8 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import io.github.lladlam.winglass.core.IosTypography
 import io.github.lladlam.winglass.icons.SfIcon
+import io.github.lladlam.winglass.glass.glasmioMenuAnchor
+import io.github.lladlam.winglass.glass.rememberGlasmioMenuAnchorState
 import io.github.lladlam.winglass.ui.*
 
 @Composable
@@ -29,28 +31,37 @@ internal fun GlasmioMenusDemo(dark: Boolean, onDark: (Boolean) -> Unit) {
     var appearanceBounds by remember { mutableStateOf<Rect?>(null) }
     var name by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
 
+    val pageControls = LocalPortHeaderActionBinding.current
+    LaunchedEffect(pageControls?.active) {
+        if (pageControls?.active == false) {
+            expanded = false
+            nestedMenu = false
+            appearancePopover = false
+        }
+    }
+    val toolbarAnchor = rememberGlasmioMenuAnchorState()
+    val headerActions: PortHeaderActions = { interactive ->
+        GlasmioIconButton(if (dark) "sun.max" else "moon", if (dark) "Light appearance" else "Dark appearance",
+            onClick = { onDark(!dark) }, modifier = Modifier.testTag("port-menus-appearance"), enabled = interactive)
+        if (!interactive) GlasmioIconButton("ellipsis", null, {}, enabled = false)
+        else GlasmioMenu(expanded, { expanded = it }, itemCount = 4, menuAnchorState = toolbarAnchor, anchor = {
+            GlasmioIconButton("ellipsis", "Menu", { expanded = true },
+                Modifier.glasmioMenuAnchor(toolbarAnchor).testTag("port-menus-toolbar-menu")
+                    .glasmioMenuGesture(onOpenMenu = { expanded = true }, mouseLongPress = true))
+        }) { backdrop, close ->
+            GlasmioMenuItem("Favorite", { result = "Favorite"; close() }, systemName = "heart", backdrop = backdrop)
+            GlasmioMenuItem("Duplicate", { result = "Duplicate"; close() }, systemName = "plus.square.on.square", backdrop = backdrop)
+            GlasmioMenuItem("Unavailable", {}, systemName = "nosign", enabled = false, backdrop = backdrop)
+            GlasmioMenuItem("Delete", { result = "Delete"; close() }, systemName = "trash", destructive = true, backdrop = backdrop)
+        }
+    }
+    val toolbarBound = bindPortHeaderActions(headerActions)
     val scroll = rememberScrollState()
     Column(Modifier.fillMaxSize().portObservedScroll(scroll).verticalScroll(scroll).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text("Menus", style = IosTypography.largeTitle)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                GlasmioButton({ onDark(!dark) }, size = GlasmioButtonSize.Small) {
-                    SfIcon(if (dark) "sun.max" else "moon", if (dark) "Light appearance" else "Dark appearance", size = 18.dp)
-                }
-                GlasmioMenu(expanded, { expanded = it }, itemCount = 4, anchor = {
-                    GlasmioButton(
-                        { expanded = true },
-                        Modifier.glasmioMenuGesture(onOpenMenu = { expanded = true }, mouseLongPress = true),
-                        size = GlasmioButtonSize.Small,
-                    ) { SfIcon("ellipsis", "Menu", size = 18.dp) }
-                }) { backdrop, close ->
-                    GlasmioMenuItem("Favorite", { result = "Favorite"; close() }, systemName = "heart", backdrop = backdrop)
-                    GlasmioMenuItem("Duplicate", { result = "Duplicate"; close() }, systemName = "plus.square.on.square", backdrop = backdrop)
-                    GlasmioMenuItem("Unavailable", {}, systemName = "nosign", enabled = false, backdrop = backdrop)
-                    GlasmioMenuItem("Delete", { result = "Delete"; close() }, systemName = "trash", destructive = true, backdrop = backdrop)
-                }
-            }
+            if (!toolbarBound) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { headerActions(true) }
         }
         GlasmioGroupedList {
             GlasmioListRow("Pop-up Button", showTopSeparator = false, trailing = {
@@ -61,17 +72,19 @@ internal fun GlasmioMenusDemo(dark: Boolean, onDark: (Boolean) -> Unit) {
             GlasmioListRow("Input Alert", onClick = { inputAlert = true })
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            GlasmioCascadingMenu(nestedMenu, { nestedMenu = it }, listOf(
-                GlasmioCascadingMenuItem("Options", enabled = false),
+            GlasmioCascadingMenu(nestedMenu, { nestedMenu = it }, items = listOf(
+                GlasmioCascadingMenuItem("Sort By", systemName = "arrow.up.arrow.down", children = listOf(
+                    GlasmioCascadingMenuItem("Name", checked = selection == "Name",
+                        onClick = { selection = "Name"; result = "Name" }),
+                    GlasmioCascadingMenuItem("Recent", checked = selection == "Recent",
+                        onClick = { selection = "Recent"; result = "Recent" }),
+                )),
+                GlasmioCascadingMenuItem("Favorite", systemName = "heart", onClick = { result = "Favorite" }),
+            ), headerActions = listOf(
                 GlasmioCascadingMenuItem("Download", systemName = "arrow.down.circle.fill", onClick = { result = "Download" }),
                 GlasmioCascadingMenuItem("Favorite", systemName = "star.fill", onClick = { result = "Favorite" }),
                 GlasmioCascadingMenuItem("Share", systemName = "arrowshape.turn.up.forward.fill", onClick = { result = "Share" }),
-                GlasmioCascadingMenuItem("Sort By", systemName = "arrow.up.arrow.down", children = listOf(
-                    GlasmioCascadingMenuItem("Name", onClick = { selection = "Name"; result = "Name" }),
-                    GlasmioCascadingMenuItem("Recent", onClick = { selection = "Recent"; result = "Recent" }),
-                )),
-                GlasmioCascadingMenuItem("Favorite", systemName = "heart", onClick = { result = "Favorite" }),
-            )) {
+            ), title = "Options") {
                 GlasmioButton({ nestedMenu = true },
                     Modifier.glasmioMenuGesture(onOpenMenu = { nestedMenu = true }, mouseLongPress = true),
                     size = GlasmioButtonSize.Medium) { Text("Cascading Menu") }

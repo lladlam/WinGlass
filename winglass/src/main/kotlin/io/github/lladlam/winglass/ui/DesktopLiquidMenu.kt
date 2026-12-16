@@ -75,6 +75,10 @@ internal fun DesktopLiquidMenu(
     mounted: MutableState<Boolean>,
     anchorPortal: DesktopMenuAnchorPortal? = null,
     drag: DesktopMenuDragSession? = LocalDesktopMenuDrag.current,
+    rear: MenuStackVisual? = null,
+    renderOptics: Boolean = true,
+    padding: Dp = 6.dp,
+    pane: String = "Menu",
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val placement = remember { MenuPlacement() }
@@ -105,9 +109,10 @@ internal fun DesktopLiquidMenu(
         panel.opensAbove = target?.let { it.bottom <= anchor.top } == true
     }
     fun elasticFrame() = motion.frame.let {
-        elasticMenuFrame(it, panel.transform(it.contentProgress.coerceIn(0f, 1f)), panel.pivot.pivotFractionY)
+        rear?.frame(elasticMenuFrame(it, panel.transform(it.contentProgress.coerceIn(0f, 1f)), panel.pivot.pivotFractionY))
+            ?: elasticMenuFrame(it, panel.transform(it.contentProgress.coerceIn(0f, 1f)), panel.pivot.pivotFractionY)
     }
-    val corner = with(density) { 24.dp.toPx() }
+    val corner = with(density) { (if (rear != null) 34.dp else 24.dp).toPx() }
     LaunchedEffect(visible, target != null, density) {
         val firstTarget = placement.target
         if (firstTarget == null) {
@@ -130,7 +135,7 @@ internal fun DesktopLiquidMenu(
     }
     LaunchedEffect(anchor) { if (mounted.value) motion.updateSource(anchor) }
 
-    GlasmioOverlay(dismiss = onDismiss.takeIf { visible }, pane = "Menu") {
+    GlasmioOverlay(dismiss = onDismiss.takeIf { visible }, pane = pane) {
         val frame = backdrop.frame
         Layout(
             modifier = Modifier.fillMaxSize()
@@ -143,31 +148,8 @@ internal fun DesktopLiquidMenu(
                     if (mounted.value) {
                         val m = elasticFrame()
                         val g = DesktopMenuGeometry(m, placement.origin)
-                        drawDesktopMenuShadow(g)
-                        val coord = placement.coordinates
-                        val source = frame?.sourceCoordinates
-                        val shader = frame?.shader
-                        if (coord?.isAttached == true && source?.isAttached == true && shader != null) {
-                            val p = navigationGlassGeometryProfile(
-                                m.bounds.size.minDimension / this.density, NavigationGlassMaterial.RegularMedium)
-                            val optics = DesktopOptics(
-                                (p.innerHeight * this.density + m.lensHeight).coerceAtLeast(.001f),
-                                -p.innerAmount * this.density + m.lensAmount,
-                                p.outerHeight * this.density, p.outerAmount * this.density, .6f,
-                                p.mainBlurDistance0, p.mainBlurAlpha0, p.mainBlurAlpha1,
-                                p.blurRadius * this.density + m.portalBlur, p.blurRadius * this.density * 1.6f,
-                                regularGlassDiffusionFillWeights(if (dark) 1f else 0f, 1f, diffusion),
-                                if (dark) 1.3f else 1.2f, if (dark) .125f else .4f,
-                                if (dark) 1.125f else 1.03f, if (dark) .65f else 0f,
-                                dark, false,
-                            )
-                            drawGlass(shader, source, coord, 0f, 0f, 0f,
-                                regularGlassDiffusionFaceFill(dark, diffusion), optics = optics,
-                                allowOuterStroke = true, frame = frame, menu = g, menuGaussian = gaussian.update(g))
-                        } else {
-                            drawRoundRect(fallback, g.incoming.topLeft, g.incoming.size,
-                                androidx.compose.ui.geometry.CornerRadius(m.radiusX, m.radiusY))
-                        }
+                        drawDesktopMenuFace(g, placement.coordinates, frame.takeIf { renderOptics },
+                            dark, diffusion, fallback, gaussian)
                         anchorPortal?.draw(this, motion.sourceBounds, m, placement.origin)
                     }
                     drawContent()
@@ -192,9 +174,9 @@ internal fun DesktopLiquidMenu(
                             val g = DesktopMenuGeometry(m, placement.origin)
                             val transform = desktopMenuContentTransform(body, m.bounds, m.contentZoom)
                             portal.draw(this, g, transform.copy(topLeft = transform.topLeft - placement.origin),
-                                m.contentProgress, gaussian = gaussian.update(g))
+                                m.contentProgress * (rear?.contentAlpha ?: 1f), gaussian = gaussian.update(g))
                         }
-                    }.blockOutsideTap().verticalScroll(rememberScrollState()).padding(6.dp),
+                    }.blockOutsideTap().verticalScroll(rememberScrollState()).padding(padding),
                     content = { CompositionLocalProvider(LocalDesktopMenuPanel provides panel) { content() } },
                 )
             },
@@ -204,7 +186,7 @@ internal fun DesktopLiquidMenu(
             val maxW = minOf(width, maxWidth.roundToPx()).coerceAtLeast(0)
             val maxH = minOf((height - 16.dp.roundToPx()).coerceAtLeast(0), maxHeight.roundToPx())
             val child = children.single().measure(Constraints(
-                minWidth = minOf(maxW, 160.dp.roundToPx()), maxWidth = maxW, maxHeight = maxH,
+                minWidth = if (rear != null) maxW else minOf(maxW, 160.dp.roundToPx()), maxWidth = maxW, maxHeight = maxH,
             ))
             val origin = placement.origin
             val a = anchor.translate(-origin)
@@ -219,5 +201,40 @@ internal fun DesktopLiquidMenu(
                 }
             }
         }
+    }
+}
+
+internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawDesktopMenuFace(
+    g: DesktopMenuGeometry,
+    coord: LayoutCoordinates?,
+    frame: io.github.lladlam.winglass.BackdropFrame?,
+    dark: Boolean,
+    diffusion: Float,
+    fallback: androidx.compose.ui.graphics.Color,
+    gaussian: DesktopMenuGaussianCache,
+    shadowAlpha: Float = 1f,
+) {
+    val m = g.frame
+    drawDesktopMenuShadow(g, shadowAlpha)
+    val source = frame?.sourceCoordinates
+    val shader = frame?.shader
+    if (coord?.isAttached == true && source?.isAttached == true && shader != null) {
+        val p = navigationGlassGeometryProfile(m.bounds.size.minDimension / density, NavigationGlassMaterial.RegularMedium)
+        val optics = DesktopOptics(
+            (p.innerHeight * density + m.lensHeight).coerceAtLeast(.001f),
+            -p.innerAmount * density + m.lensAmount,
+            p.outerHeight * density, p.outerAmount * density, .6f,
+            p.mainBlurDistance0, p.mainBlurAlpha0, p.mainBlurAlpha1,
+            p.blurRadius * density + m.portalBlur, p.blurRadius * density * 1.6f,
+            regularGlassDiffusionFillWeights(if (dark) 1f else 0f, 1f, diffusion),
+            if (dark) 1.3f else 1.2f, if (dark) .125f else .4f,
+            if (dark) 1.125f else 1.03f, if (dark) .65f else 0f,
+            dark, false,
+        )
+        drawGlass(shader, source, coord, 0f, 0f, 0f, regularGlassDiffusionFaceFill(dark, diffusion),
+            optics = optics, allowOuterStroke = true, frame = frame, menu = g, menuGaussian = gaussian.update(g))
+    } else {
+        drawRoundRect(fallback, g.incoming.topLeft, g.incoming.size,
+            androidx.compose.ui.geometry.CornerRadius(m.radiusX, m.radiusY))
     }
 }

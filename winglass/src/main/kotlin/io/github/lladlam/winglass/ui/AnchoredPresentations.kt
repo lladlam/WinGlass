@@ -6,6 +6,7 @@ import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.height
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -85,7 +86,24 @@ data class GlasmioCascadingMenuItem(
     val destructive: Boolean = false,
     val children: List<GlasmioCascadingMenuItem> = emptyList(),
     val onClick: (() -> Unit)? = null,
-)
+    val separatorBefore: Boolean = false,
+    val subtitle: String? = null,
+    val icon: (@Composable () -> Unit)? = null,
+    val checked: Boolean? = null,
+) {
+    @Deprecated("Binary bridge", level = DeprecationLevel.HIDDEN)
+    constructor(title: String, systemName: String? = null, enabled: Boolean = true,
+        destructive: Boolean = false, children: List<GlasmioCascadingMenuItem> = emptyList(),
+        onClick: (() -> Unit)? = null) : this(title, systemName, enabled, destructive, children,
+        onClick, false, null, null, null)
+
+    @Deprecated("Binary bridge", level = DeprecationLevel.HIDDEN)
+    fun copy(title: String = this.title, systemName: String? = this.systemName, enabled: Boolean = this.enabled,
+        destructive: Boolean = this.destructive, children: List<GlasmioCascadingMenuItem> = this.children,
+        onClick: (() -> Unit)? = this.onClick): GlasmioCascadingMenuItem =
+        GlasmioCascadingMenuItem(title, systemName, enabled, destructive, children, onClick,
+            separatorBefore, subtitle, icon, checked)
+}
 
 @Composable
 fun GlasmioCascadingMenu(
@@ -94,11 +112,81 @@ fun GlasmioCascadingMenu(
     items: List<GlasmioCascadingMenuItem>,
     modifier: Modifier = Modifier,
     anchor: @Composable () -> Unit,
+) = GlasmioCascadingMenu(expanded, onExpandedChange, items, emptyList(), modifier, anchor = anchor)
+
+@Composable
+fun GlasmioCascadingMenu(
+    expanded: Boolean,
+    onExpandedChange: (Boolean) -> Unit,
+    items: List<GlasmioCascadingMenuItem>,
+    headerActions: List<GlasmioCascadingMenuItem>,
+    modifier: Modifier = Modifier,
+    title: String = "Menu",
+    headerContentHeight: Dp = 0.dp,
+    headerContent: (@Composable (execute: (() -> Unit) -> Unit) -> Unit)? = null,
+    anchor: @Composable () -> Unit,
 ) {
-    GlasmioMenu(expanded, onExpandedChange, items.size, modifier, anchor = {
-        Box(Modifier.glasmioMenuGesture(onOpenMenu = { onExpandedChange(true) }, mouseLongPress = true)) { anchor() }
-    }) { backdrop, close ->
-        CascadingItems(items, backdrop, close)
+    val hosted = hasGlasmioOverlayHost()
+    val stage = rememberDesktopCascadeStage()
+    val metrics = desktopCascadeMetrics(headerActions, items, headerContentHeight)
+    val columns = cascadeColumns(items)
+    var pending by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var trigger by remember { mutableStateOf<Rect?>(null) }
+    var pane by remember { mutableStateOf<Rect?>(null) }
+    LaunchedEffect(expanded) { if (!expanded) stage.close() }
+    val activate: (() -> Unit) -> Unit = { action ->
+        if (expanded && stage.selected == null && pending == null) {
+            pending = action
+            stage.close()
+            onExpandedChange(false)
+        }
+    }
+    CompositionLocalProvider(LocalDesktopCascadeVisual provides stage.visual.takeIf { hosted },
+        LocalDesktopCascadeMetrics provides metrics, LocalDesktopCascadeTitle provides title) {
+        GlasmioMenu(expanded, { next ->
+            if (!next && stage.open) stage.close() else onExpandedChange(next)
+        }, items.size, modifier, onClosed = {
+            val action = pending
+            pending = null
+            action?.invoke()
+        }, anchor = {
+            Box(Modifier.onGloballyPositioned { trigger = it.boundsInWindow() }
+                .glasmioMenuGesture(onOpenMenu = { onExpandedChange(true) }, mouseLongPress = true)) { anchor() }
+        }) { backdrop, close ->
+            if (hosted) {
+                androidx.compose.foundation.layout.Column(Modifier.onGloballyPositioned { pane = it.boundsInWindow() }) {
+                    val parent = pane
+                    val pivot = if (parent != null && parent.width > 0f) trigger?.center?.x?.let {
+                        ((it - parent.left) / parent.width).coerceIn(0f, 1f)
+                    } ?: .5f else .5f
+                    val takeHeader = expanded && stage.selected == null
+                    if (headerContent != null && headerContentHeight > 0.dp) {
+                        Box(Modifier.height(headerContentHeight)) { headerContent { if (takeHeader) activate(it) } }
+                        DesktopCascadeSeparator(columns)
+                    } else if (headerActions.isNotEmpty()) {
+                        DesktopCascadeActionBar(headerActions, metrics.header, takeHeader, activate)
+                        DesktopCascadeSeparator(columns)
+                    }
+                    DesktopCascadeRows(stage, items, backdrop, expanded, pivot) { action ->
+                        if (expanded && pending == null) {
+                            pending = action
+                            stage.close()
+                            onExpandedChange(false)
+                        }
+                    }
+                }
+            } else {
+                val execute: (() -> Unit) -> Unit = { action -> close(); action() }
+                if (headerContent != null && headerContentHeight > 0.dp) {
+                    Box(Modifier.height(headerContentHeight)) { headerContent(execute) }
+                    DesktopCascadeSeparator(columns)
+                } else if (headerActions.isNotEmpty()) {
+                    DesktopCascadeActionBar(headerActions, metrics.header, expanded, execute)
+                    DesktopCascadeSeparator(columns)
+                }
+                CascadingItems(items, backdrop, close)
+            }
+        }
     }
 }
 
@@ -109,24 +197,19 @@ private fun CascadingItems(
     close: () -> Unit,
 ) {
     var openSubmenu by remember { mutableStateOf<Int?>(null) }
+    val columns = cascadeColumns(items)
     items.forEachIndexed { index, item ->
+        if (item.separatorBefore) DesktopCascadeSeparator(columns)
         var rowBounds by remember { mutableStateOf<Rect?>(null) }
         Box(Modifier.onGloballyPositioned { rowBounds = it.boundsInWindow() }) {
             CompositionLocalProvider(LocalDesktopMenuDwellMillis provides
                 DesktopSubmenuDwellMillis.takeIf { item.children.isNotEmpty() && openSubmenu != index },
             ) {
-                GlasmioMenuItem(
-                    item.title,
-                    onClick = {
-                        if (item.children.isNotEmpty()) openSubmenu = index
-                        else {
-                            close()
-                            item.onClick?.invoke()
-                        }
-                    },
-                    systemName = item.systemName ?: if (item.children.isNotEmpty()) "chevron.forward" else null,
-                    destructive = item.destructive, enabled = item.enabled, backdrop = backdrop,
-                )
+                DesktopCascadeItemRow(CascadeRowContent(item, Modifier, backdrop,
+                    openSubmenu == null, false, columns = columns) {
+                    if (item.children.isNotEmpty()) openSubmenu = index
+                    else { close(); item.onClick?.invoke() }
+                })
             }
             if (item.children.isNotEmpty()) {
                 val motion = remember { LiquidMenuMorphMotion() }

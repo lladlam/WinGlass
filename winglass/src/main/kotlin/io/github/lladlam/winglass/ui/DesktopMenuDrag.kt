@@ -127,7 +127,11 @@ internal class DesktopMenuDragSession(
 
 /** Touch scrolling wins via Final pass; primary mouse scrubbing claims only after real movement. */
 @Composable
-internal fun Modifier.desktopMenuDragTarget(enabled: Boolean, onClick: () -> Unit): Modifier {
+internal fun Modifier.desktopMenuDragTarget(
+    enabled: Boolean,
+    onClick: () -> Unit,
+    highlightShape: androidx.compose.ui.graphics.Shape = ContinuousRoundedRectangle(10.dp),
+): Modifier {
     val session = LocalDesktopMenuDrag.current ?: return this
     if (!enabled) return this
     val action = rememberUpdatedState(onClick)
@@ -193,7 +197,7 @@ internal fun Modifier.desktopMenuDragTarget(enabled: Boolean, onClick: () -> Uni
                 }
             }
         }
-        .background(highlighted, ContinuousRoundedRectangle(10.dp))
+        .background(highlighted, highlightShape)
 }
 
 
