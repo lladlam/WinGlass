@@ -12,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -23,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import io.github.lladlam.winglass.GlassBackdropHost
 import io.github.lladlam.winglass.OpticalGlassSurface
 import io.github.lladlam.winglass.ui.DesktopControlLensSource
+import io.github.lladlam.winglass.ui.LocalDesktopSheetLens
 import io.github.lladlam.winglass.DesktopMaterialSpec
 import io.github.lladlam.winglass.LocalBackdropFrame
 import io.github.lladlam.winglass.glass.render.LocalPortableBackdrop
@@ -145,9 +147,18 @@ internal fun desktopGlassControlLens(
     content: @Composable BoxScope.() -> Unit,
 ) {
     val source = remember { DesktopControlLensSource() }
-    val effectiveBackdrop = bottomSources?.materialSource ?: source.backdrop(backdrop)
     val colors = LocalGlassColors.current
     val appearance = LocalGlassAppearance.current
+    val explicitSource = source.backdrop(backdrop)
+    val sheetLens = LocalDesktopSheetLens.current?.takeIf {
+        bottomSources == null && appearance.usesRefraction && backdrop === it.base
+    }
+    DisposableEffect(sheetLens) {
+        val detach = sheetLens?.attach()
+        onDispose { detach?.invoke() }
+    }
+    val effectiveBackdrop = bottomSources?.materialSource ?:
+        if (explicitSource !== backdrop) explicitSource else sheetLens ?: backdrop
     val t = if (appearance.liquidGlassEnabled && lift.isFinite()) lift.coerceIn(0f, 1f) else 0f
     val coating = restingColor.copy(alpha = restingColor.alpha * (1f - .88f * t))
     CompositionLocalProvider(

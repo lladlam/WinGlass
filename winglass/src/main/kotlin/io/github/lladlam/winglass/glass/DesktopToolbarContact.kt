@@ -24,9 +24,13 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.geometry.Offset
+import io.github.lladlam.winglass.DesktopToolbarAffine
 import kotlin.math.ceil
 import io.github.lladlam.winglass.DesktopOptics
 import io.github.lladlam.winglass.DesktopToolbarGroup
+import io.github.lladlam.winglass.ToolbarContactPress
+import io.github.lladlam.winglass.strongestToolbarPress
 import io.github.lladlam.winglass.DesktopToolbarUnion
 import io.github.lladlam.winglass.LocalDesktopToolbarGroup
 import io.github.lladlam.winglass.core.LocalGlassAppearance
@@ -38,25 +42,35 @@ internal val LocalDesktopBottomContact = staticCompositionLocalOf<DesktopToolbar
 internal val LocalBottomControlContactMemberActive = staticCompositionLocalOf<() -> Boolean> { { true } }
 
 @Composable
-internal fun Modifier.bottomContactMember(group: DesktopToolbarGroup, liveMotion: () -> Float = { 0f }): Modifier {
+internal fun Modifier.bottomContactMember(
+    group: DesktopToolbarGroup, liveMotion: () -> Float = { 0f },
+    press: () -> ToolbarContactPress? = { null },
+    visualScale: () -> Float = { 1f },
+): Modifier {
     val key = remember { Any() }
     val active = rememberUpdatedState(LocalBottomControlContactMemberActive.current)
     val motion = rememberUpdatedState(liveMotion)
+    val highlight = rememberUpdatedState(press)
+    val visual = rememberUpdatedState(visualScale)
     DisposableEffect(group, key) { onDispose { group.release(key) } }
-    return onGloballyPositioned { group.place(key, it, { motion.value() }, { active.value() }) }
+    return onGloballyPositioned { group.place(key, it, { motion.value() }, { active.value() }, { highlight.value() }, { visual.value() }) }
 }
 
 internal fun bottomContactSmoothness(full: Float, mergedProgress: Float?): Float =
     full * (mergedProgress?.takeIf(Float::isFinite)?.coerceIn(0f, 1f) ?: 1f)
 
 // Avoid running the union shader over empty space at the settled detached endpoint.
-internal fun bottomContactRuns(bounds: List<Rect>, reach: Float): List<List<Rect>> {
-    val runs = mutableListOf<MutableList<Rect>>()
-    for (rect in bounds.sortedBy { it.left }) {
+internal fun bottomContactRuns(bounds: List<Rect>, reach: Float): List<List<Rect>> =
+    bottomContactMemberRuns(bounds, reach) { it }
+
+internal fun <T> bottomContactMemberRuns(items: List<T>, reach: Float, rect: (T) -> Rect): List<List<T>> {
+    val runs = mutableListOf<MutableList<T>>()
+    for (item in items.sortedBy { rect(it).left }) {
+        val b = rect(item)
         val run = runs.lastOrNull()
         if (run != null && run.size < io.github.lladlam.winglass.MaxToolbarCapsules &&
-            run.any { rect.left <= it.right + reach && rect.top <= it.bottom + reach && rect.bottom >= it.top - reach }
-        ) run.add(rect) else runs.add(mutableListOf(rect))
+            run.any { r -> rect(r).let { b.left <= it.right + reach && b.top <= it.bottom + reach && b.bottom >= it.top - reach } }
+        ) run.add(item) else runs.add(mutableListOf(item))
     }
     return runs
 }
@@ -70,24 +84,33 @@ internal fun DesktopToolbarContactHost(
     enabled: Boolean = true,
     separation: () -> Float,
     bottom: Boolean = false,
+    lensSourceScale: ((Float) -> Offset)? = null,
     content: @Composable () -> Unit,
 ) {
     val appearance = LocalGlassAppearance.current
     val colors = LocalGlassColors.current
     val diffusion = appearance.resolvedGlassDiffusion
     val layer = if (bottom) rememberGraphicsLayer() else null
-    val group = remember(backdrop, layer) {
-        DesktopToolbarGroup(backdrop, layer?.let { DesktopBottomLensSources(backdrop, it) })
-    }
-    DisposableEffect(group) { onDispose { group.clear() } }
     val frame = backdrop.frame
     val participating = enabled && !appearance.reduceTransparency && frame != null
+    val reach = rememberUpdatedState<() -> Float> {
+        if (bottom && participating && appearance.usesRefraction) bottomContactSmoothness(6f, separation()) else 0f
+    }
+    val resolvedLensScale = rememberUpdatedState(lensSourceScale)
+    val group = remember(backdrop, layer) {
+        DesktopToolbarGroup(backdrop, layer?.let { DesktopBottomLensSources(backdrop, it) { lift ->
+            resolvedLensScale.value?.invoke(lift)
+        } },
+            bottomPressReachDp = { reach.value() })
+    }
+    DisposableEffect(group) { onDispose { group.clear() } }
     val pulse = remember { DesktopToolbarPulse() }.takeIf { participating && !bottom }
+    val tracePress = remember { java.lang.Boolean.getBoolean("winglass.qa.traceTopTabOptics") }
     Box(modifier.onGloballyPositioned {
         group.host = it
         group.bottomLens?.materialCoordinates = it
     }.drawWithContent {
-        val paintShared: DrawScope.() -> Unit = {
+        val paintShared: DrawScope.(DesktopToolbarAffine?) -> Unit = { affine ->
             val host = group.host?.takeIf { it.isAttached }
             val source = frame?.sourceCoordinates?.takeIf { it.isAttached }
             val sampled = frame?.shader
@@ -98,8 +121,15 @@ internal fun DesktopToolbarContactHost(
                     bottom -> bottomContactSmoothness(6.dp.toPx(), t)
                     else -> 36.dp.toPx() * (1f - (t / ToolbarDetachProgress).coerceIn(0f, 1f))
                 }
-                val runs = if (bottom) bottomContactRuns(group.geometry(), smoothing) else group.groups(8.dp.toPx())
-                for (run in runs) {
+                val bottomRuns = if (bottom) group.bottomRuns(smoothing) else emptyList()
+                val runs = if (bottom) bottomRuns.map { run -> run.map { it.bounds } } else group.groups(8.dp.toPx())
+                for ((index, run) in runs.withIndex()) {
+                    val highlight = if (bottom && smoothing > 0f && run.size > 1)
+                        strongestToolbarPress(bottomRuns[index], density, colors.isDark) else null
+                    if (tracePress && highlight != null && affine == null) println(
+                        "BOTTOM_SHARED_PRESS ${highlight.center.x} ${highlight.center.y} " +
+                            "${highlight.opacity.x} ${highlight.opacity.y} ${run.size}"
+                    )
                     val thickness = run.minOf { it.height }
                     val pose = pulse?.pose((run.maxOf { it.right } - run.minOf { it.left }) / density, thickness / density)
                         ?: DesktopToolbarContour()
@@ -115,17 +145,21 @@ internal fun DesktopToolbarContactHost(
                         if (dark) .4f else 0f, dark, false)
                     drawGlass(sampled, source, host, 0f, 0f, 0f, regularGlassDiffusionFaceFill(dark, diffusion),
                         optics = optics, allowOuterStroke = true, frame = frame,
-                        toolbar = DesktopToolbarUnion(rim, if (rim.size > 1) smoothing else 0f))
+                        toolbar = DesktopToolbarUnion(rim, if (rim.size > 1) smoothing else 0f,
+                            if (affine == null) highlight else highlight?.let(affine::highlight), affine))
                 }
             }
         }
         if (layer != null && group.bottomLens?.capturing == true && size.width >= 1f && size.height >= 1f) {
             // Copy density values before recording; the outer Compose draw scope otherwise
             // delegates back into itself as its context is installed on the recording layer.
+            val pose = group.bottomLens.affine()
+            if (tracePress && pose != null) println("BOTTOM_LENS_AFFINE ${pose.pivot.x} ${pose.pivot.y} " +
+                "${pose.scale.x} ${pose.scale.y} ${pose.reference.x} ${pose.reference.y}")
             layer.record(Density(density, fontScale), layoutDirection,
-                IntSize(ceil(size.width).toInt(), ceil(size.height).toInt()), paintShared)
-            drawLayer(layer)
-        } else paintShared()
+                IntSize(ceil(size.width).toInt(), ceil(size.height).toInt())) { paintShared(pose) }
+            if (pose == null) drawLayer(layer) else paintShared(null)
+        } else paintShared(null)
         drawContent()
     }) {
         if (bottom) CompositionLocalProvider(LocalDesktopBottomContact provides group.takeIf { participating }, content = content)
@@ -162,7 +196,18 @@ fun BottomNavigationContact(
     modifier: Modifier = Modifier,
     mergedProgress: State<Float>? = null,
     content: @Composable RowScope.() -> Unit,
-) = DesktopToolbarContactHost(modifier, backdrop, separation = { mergedProgress?.value ?: 1f }, bottom = true) {
+) = BottomNavigationContact(backdrop, modifier, mergedProgress, null, content)
+
+/** Supply a common scale only for the independently painted, lifted lens source. */
+@Composable
+fun BottomNavigationContact(
+    backdrop: Backdrop,
+    modifier: Modifier,
+    mergedProgress: State<Float>?,
+    lensSourceScale: ((lift: Float) -> Offset)?,
+    content: @Composable RowScope.() -> Unit,
+) = DesktopToolbarContactHost(modifier, backdrop, separation = { mergedProgress?.value ?: 1f },
+    bottom = true, lensSourceScale = lensSourceScale) {
     Row(Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically, content = content)
 }

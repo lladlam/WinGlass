@@ -35,15 +35,29 @@ private val toolbarGlassEffects = Array(DesktopGlassMaxLevels + 1) { count ->
     lazy { RuntimeEffect.makeForShader(desktopOpticalShader(count, toolbar = true)) }
 }
 
+private val toolbarPressGlassEffects = Array(DesktopGlassMaxLevels + 1) { count ->
+    lazy { RuntimeEffect.makeForShader(desktopOpticalShader(count, toolbar = true, toolbarPress = true)) }
+}
+
+private val affineToolbarGlassEffects = Array(2) { pressed ->
+    Array(DesktopGlassMaxLevels + 1) { count ->
+        lazy { RuntimeEffect.makeForShader(desktopOpticalShader(count,
+            toolbar = true, toolbarPress = pressed != 0, toolbarAffine = true)) }
+    }
+}
+
 internal fun desktopOpticalShader(levels: Int, menu: Boolean = false, smoothed: Boolean = false,
-    controlContent: Boolean = false, toolbar: Boolean = false): String =
+    controlContent: Boolean = false, toolbar: Boolean = false, toolbarPress: Boolean = false,
+    toolbarAffine: Boolean = false): String =
     GlassUniforms + (when {
+        toolbarAffine -> DesktopToolbarAffineShader
         toolbar -> DesktopToolbarUnionShader
         menu && smoothed -> DesktopMenuGaussianFieldShader
         menu -> DesktopMenuField
         else -> DesktopNativeContour
     }) + DesktopNativeEdges +
-        desktopGlassSamplingSource(levels) + DesktopOpticalTransfer + desktopControlOptics(controlContent) + DesktopNativeMain
+        desktopGlassSamplingSource(levels) + DesktopOpticalTransfer + desktopControlOptics(controlContent) +
+        (if (toolbarPress) DesktopToolbarPressFunctions else "") + desktopNativeMain(toolbarPress, toolbarAffine)
 
 internal fun DrawScope.drawGlass(
     backdrop: Shader,
@@ -94,6 +108,8 @@ internal fun DrawScope.drawGlass(
     } else emptyList()
     val effect = when {
         native == null -> glassEffect
+        toolbar?.affine != null -> affineToolbarGlassEffects[if (toolbar.press != null) 1 else 0][levels.size].value
+        toolbar?.press != null -> toolbarPressGlassEffects[levels.size].value
         toolbar != null -> toolbarGlassEffects[levels.size].value
         menu != null && menuGaussian != null -> smoothMenuGlassEffects[levels.size].value
         menu != null -> menuGlassEffects[levels.size].value
@@ -112,7 +128,10 @@ internal fun DrawScope.drawGlass(
         builder.uniform("extent", halfWidth, halfHeight)
         if (native != null && src != null) {
             val radii = cornerRadii ?: floatArrayOf(corner, corner, corner, corner)
-            if (toolbar != null) builder.bindToolbarUnion(toolbar)
+            if (toolbar != null) {
+                builder.bindToolbarUnion(toolbar)
+                toolbar.press?.let { builder.bindToolbarPress(it) }
+            }
             else if (menu == null) builder.uniform("cornerRadii", radii[0], radii[1], radii[2], radii[3])
             else {
                 builder.bindMenuGeometry(menu)
@@ -237,7 +256,7 @@ half4 main(float2 xy) {
 }
 """
 
-private const val DesktopNativeMain = """
+private fun desktopNativeMain(toolbarPress: Boolean, toolbarAffine: Boolean) = """
 uniform float outerStrokeEnabled;
 
 half4 main(float2 p) {
@@ -248,7 +267,7 @@ half4 main(float2 p) {
     float stroke = outerStrokeEnabled * nativeGlassStrokeKeyFill(field, edgeWidth, 1.0, threshold);
     if (coverage <= 0.0 && stroke <= 0.0) return half4(0.0);
     half4 material = controlProfile.x > 0.0
-        ? controlLensColor(p, field) : opticalColor(p, field.x, field.yz);
+        ? controlLensColor(p, field) : opticalColor(p, field.x, ${if (toolbarAffine) "toolbarOpticalNormal(p, field.yz)" else "field.yz"});
     float3 overlay = tint.rgb;
     if (adaptive > 0.0) {
         float luma = dot(float3(sampleBackdrop(extent).rgb), float3(.2126, .7152, .0722));
@@ -256,6 +275,7 @@ half4 main(float2 p) {
     }
     half4 face = desktopGlassFace(material, overlay);
     if (controlProfile.x <= 0.0) face = nativeGlassBackgroundEdges(face, p);
+    ${if (toolbarPress) "face = applySharedToolbarPress(face, p);" else ""}
     if (stroke <= 0.0) return face * coverage;
     half4 raw = sampleBackdrop(p);
     return half4(nativeGlassBackgroundCompletion(float4(face * coverage),

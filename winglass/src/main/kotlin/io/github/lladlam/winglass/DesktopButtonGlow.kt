@@ -93,13 +93,13 @@ half4 nativeApplyPressGlow(half4 target, float bigOpacity, float littleOpacity, 
 }
 """
 
-private const val NativePressMaskStart = """
+internal const val NativePressMaskStart = """
 uniform float2 pressCenter;
 uniform float2 pressRadius;
 uniform float2 pressOpacity;
 uniform float pressDodgeGain;
 """
-private const val NativePressMaskEnd = """
+internal const val NativePressMaskEnd = """
 float nativePressShadow(float2 p) {
     float normalizedDistance = length((p - pressCenter) / max(pressRadius, float2(0.0001)));
     float x = min(normalizedDistance, 5.0);

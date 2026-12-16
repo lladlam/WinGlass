@@ -185,6 +185,7 @@ internal fun OpticalGlassSurface(
                     customEpoch.longValue // Observe application source recordings in this draw.
                     customCapture.capture(customSource, this, coordinates)
                 } else frame
+                activeFrame?.observeDrawRevision?.invoke()
                 val shader = activeFrame?.shader
                 val source = activeFrame?.sourceCoordinates
                 val sample = !appearance.reduceTransparency && shader != null &&

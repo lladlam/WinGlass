@@ -15,6 +15,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.Constraints
@@ -217,6 +218,7 @@ fun <T> GlasmioNavigationBarWithTrailingItem(
                 46.dp.roundToPx() } + 8.dp.roundToPx()
         }
     } else Int.MAX_VALUE
+    var platterExpandedPx by remember { mutableIntStateOf(0) }
     val active = { detachTrailingItem || progress() > 0f }
     val independentlySelectable = { detachTrailingItem || progress() >= .5f }
     val select: (T) -> Unit = { key ->
@@ -234,6 +236,8 @@ fun <T> GlasmioNavigationBarWithTrailingItem(
                     },
                     hideItem = { it == trailingItem.key && !detachTrailingItem && bottomCompactOwnsInput(progress()) },
                     morphProgress = compactProgress,
+                    platterCompactSize = compactSize,
+                    platterExpandedWidth = { platterExpandedPx / density.density },
                     compactItemKey = if (selectedKey == trailingItem.key) items.first().key else selectedKey,
                     onExpand = onExpand,
                 )
@@ -263,8 +267,12 @@ fun <T> GlasmioNavigationBarWithTrailingItem(
             val width = constraints.maxWidth
             val expandedHeight = style.surfaceHeight.roundToPx().coerceAtMost(constraints.maxHeight)
             val at = progress()
+            val gap = 8.dp.roundToPx()
+            val compactPx = compactSize.roundToPx().coerceIn(0, constraints.maxHeight)
+            platterExpandedPx = desktopBottomCompactSize(width, expandedHeight, compactPx, gap,
+                0f, detachTrailingItem, horizontalLimit).mainWidth
             val geometry = desktopBottomCompactSize(width, expandedHeight,
-                compactSize.roundToPx().coerceIn(0, constraints.maxHeight), 8.dp.roundToPx(),
+                compactPx, gap,
                 at, detachTrailingItem, horizontalLimit)
             val height = constraints.constrainHeight(geometry.height)
             val main = measurables[0].measure(Constraints.fixed(geometry.mainWidth, height))

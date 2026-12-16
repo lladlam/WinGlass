@@ -184,7 +184,7 @@ internal fun DesktopButtonSurface(
                     if (dark) Color.White.copy(alpha = .09f) else Color.Black.copy(alpha = .055f),
                     Color.Transparent,
                 )))
-                if (motion.glowProgress > .001f) {
+                if (motion.glowProgress > .001f && group?.sharesBottomPress(member, density) != true) {
                     drawDesktopButtonGlow(motion.position, motion.glowProgress, motion.dissipationProgress,
                         dark, tint.takeIf { it != Color.Unspecified })
                 }
@@ -214,7 +214,8 @@ internal fun DesktopButtonSurface(
         MaterialGlassSurface(buttonModifier, backdrop = backdrop, sampleBackdrop = sampleBackdrop,
             cornerRadius = 1000.dp, shape = shape, tint = tint, content = buttonContent)
     } else {
-        Box(buttonModifier.onGloballyPositioned { group.place(member, it, livePress) { memberActive.value() } }.clip(shape), content = buttonContent)
+        Box(buttonModifier.onGloballyPositioned { group.place(member, it, livePress, { memberActive.value() },
+            { ToolbarContactPress(motion.position, motion.glowProgress, motion.dissipationProgress) }) }.clip(shape), content = buttonContent)
     }
 
 }

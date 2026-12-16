@@ -1,6 +1,9 @@
 package io.github.lladlam.winglass.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -44,6 +47,12 @@ import io.github.lladlam.winglass.glass.*
 import io.github.lladlam.winglass.glass.render.Backdrop
 import io.github.lladlam.winglass.glass.render.backdrops.rememberCombinedBackdrop
 import io.github.lladlam.winglass.icons.SfIcon
+import io.github.lladlam.winglass.DesktopButtonMotion
+import io.github.lladlam.winglass.DesktopButtonPressOwner
+import io.github.lladlam.winglass.ToolbarContactPress
+import io.github.lladlam.winglass.desktopButtonSpring
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -106,6 +115,8 @@ internal fun <T> DesktopNavigationCapsule(
     hideItem: (T) -> Boolean = { false },
     distributePortraitItems: Boolean = false,
     morphProgress: State<Float>? = null,
+    platterCompactSize: Dp = style.surfaceHeight,
+    platterExpandedWidth: (() -> Float)? = null,
     compactItemKey: T? = null,
     onExpand: (() -> Unit)? = null,
     interactive: Boolean = true,
@@ -138,9 +149,38 @@ internal fun <T> DesktopNavigationCapsule(
         DisposableEffect(shellPointer) { onDispose { shellPointer.onPress(null) } }
         rememberTopTabShellVisual(shellPointer, outerWidth, with(density) { tabCapsulePadding.toPx() })
     } else null
-    val topPress: ((Offset?) -> Unit)? = remember(drivesTopShell, shellPointer) {
-        if (drivesTopShell) shellPointer::onPress else null
+    val owner = LocalDesktopBottomContact.current?.takeIf { drawSurface && it.backdrop === backdrop }
+    val bottomLight = if (owner != null && interactive && appearance.usesRefraction)
+        remember(scope) { DesktopButtonMotion(scope) } else null
+    var platterPointer by remember(bottomLight) { mutableStateOf(false) }
+    val compactInteraction = if (bottomLight != null && compactOwnsInput) remember { MutableInteractionSource() } else null
+    val compactPressed = compactInteraction?.collectIsPressedAsState()?.value == true
+    val pointerPressed = bottomLight != null && (platterPointer || compactPressed)
+    val compactSizeDp = platterCompactSize.value
+    val platterLength = if (compactOwnsInput || compact) compactSizeDp
+        else platterExpandedWidth?.invoke()?.takeIf { it > 0f } ?: outerWidth / density.density
+    val puff = if (bottomLight != null) {
+        val spring = remember(platterLength, pointerPressed) { desktopBottomPlatterSpring(platterLength, pointerPressed) }
+        animateFloatAsState(if (pointerPressed) 1f else 0f, spring, .001f, label = "Bottom platter")
+    } else null
+    // Keep layout/input geometry stationary. Only the shell and visible artwork read the puff.
+    fun platterScale(): Float = puff?.let {
+        val observedDp = outerWidth / density.density
+        val progress = morphProgress?.value ?: if (compact) 1f else 0f
+        val fullDp = platterExpandedWidth?.invoke()?.takeIf { it > 0f } ?: observedDp
+        desktopBottomPlatterScale(fullDp, style.surfaceHeight.value, compactSizeDp, progress, it.value)
+    } ?: 1f
+    val gesturePress: ((Offset?) -> Unit)? = remember(drivesTopShell, shellPointer, bottomLight) {
+        if (bottomLight == null && !drivesTopShell) null else { position ->
+            if (drivesTopShell) shellPointer.onPress(position)
+            if (bottomLight != null) {
+                platterPointer = position != null
+                if (position != null) bottomLight.down(DesktopButtonPressOwner.Pointer, position, desktopButtonSpring(true, false, 120f))
+                else bottomLight.up(DesktopButtonPressOwner.Pointer, desktopButtonSpring(false, false, 120f))
+            }
+        }
     }
+    DisposableEffect(bottomLight) { onDispose { bottomLight?.cancel() } }
     val currentItems by rememberUpdatedState(visibleItems)
     val currentSelected by rememberUpdatedState(selected)
     val currentOnSelected by rememberUpdatedState(onSelected)
@@ -148,6 +188,7 @@ internal fun <T> DesktopNavigationCapsule(
     val frames = remember { mutableStateMapOf<T, Rect>() }
     val cellCoordinates = remember { mutableMapOf<T, LayoutCoordinates>() }
     var coordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var lensAnchor by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var inputWidth by remember { mutableIntStateOf(0) }
     fun refreshFrame(key: T, cell: LayoutCoordinates, host: LayoutCoordinates? = coordinates) {
         if (host?.isAttached == true && cell.isAttached) {
@@ -160,7 +201,7 @@ internal fun <T> DesktopNavigationCapsule(
         .mapNotNull { item -> frames[item.key]?.let { item to it } }
         .minByOrNull { (_, frame) -> abs(frame.center.x - x) }
         ?.first
-    val motion = remember(scope, density.density, heightPx, isAdaptiveTop) {
+    val motion = remember(scope, density.density, heightPx, isAdaptiveTop, bottomLight) {
         var dragAnchor = 0f
         NavigationTabMotion(
             animationScope = scope, isTopBar = isAdaptiveTop, density = density.density,
@@ -184,6 +225,7 @@ internal fun <T> DesktopNavigationCapsule(
             onDragCancelled = { frames[currentSelected]?.let { moveTo(it.center.x, it.width) } },
             onDrag = { position, _ ->
                 shellPointer.move(position.x)
+                bottomLight?.move(position)
                 val min = currentItems.minOfOrNull { frames[it.key]?.center?.x ?: centerPx } ?: centerPx
                 val max = currentItems.maxOfOrNull { frames[it.key]?.center?.x ?: centerPx } ?: centerPx
                 val center = (position.x - dragAnchor).coerceIn(min, max)
@@ -202,8 +244,17 @@ internal fun <T> DesktopNavigationCapsule(
             } else motion.moveTo(selectedFrame.center.x, selectedFrame.width)
         }
     }
-    val onActivate: (T) -> Unit = remember(motion) {
+    val onActivate: (T) -> Unit = remember(motion, bottomLight) {
         { key ->
+            frames[key]?.let { place ->
+                bottomLight?.let { light ->
+                    light.down(DesktopButtonPressOwner.Keyboard, place.center, desktopButtonSpring(true, false, 120f))
+                    scope.launch {
+                        delay(80)
+                        light.up(DesktopButtonPressOwner.Keyboard, desktopButtonSpring(false, false, 120f))
+                    }
+                }
+            }
             if (key != currentSelected) {
                 motion.press()
                 frames[key]?.let { motion.moveTo(it.center.x, it.width) }
@@ -226,12 +277,11 @@ internal fun <T> DesktopNavigationCapsule(
     val trackPlane = if (ownsTopTrack) rememberDesktopRasterPlane("TOP_TAB_TRACK", showLift) else null
     val labelsPlane = if (ownsTopTrack) rememberDesktopRasterPlane("TOP_TAB_LABELS", showLift) else null
     val trackSource = if (trackPlane != null) rememberCombinedBackdrop(backdrop, trackPlane) else backdrop
-    val owner = LocalDesktopBottomContact.current?.takeIf { drawSurface && it.backdrop === backdrop }
     val bottomSources = owner?.bottomLens?.takeIf { showLift && selectedFrame != null && inputWidth > 0 }
     if (bottomSources != null) {
         val lensId = remember { Any() }
         DisposableEffect(bottomSources, lensId) {
-            bottomSources.begin(lensId)
+            bottomSources.begin(lensId, { lensAnchor }, { motion.pressProgress })
             onDispose { bottomSources.end(lensId) }
         }
     }
@@ -253,9 +303,11 @@ internal fun <T> DesktopNavigationCapsule(
         ) {
             val indicator = Modifier.align(AbsoluteAlignment.TopLeft)
                 .graphicsLayer {
-                    translationX = motion.centerPx - size.width / 2f + motion.flexOffsetPx
-                    scaleX = motion.scaleX
-                    scaleY = motion.scaleY
+                    val panel = platterScale()
+                    val pivot = inputWidth / 2f
+                    translationX = pivot + (motion.centerPx + motion.flexOffsetPx - pivot) * panel - size.width / 2f
+                    scaleX = motion.scaleX * panel
+                    scaleY = motion.scaleY * panel
                 }
                 .height(height)
                 .layout { measurable, constraints ->
@@ -296,8 +348,20 @@ internal fun <T> DesktopNavigationCapsule(
                                 .then(tabInput),
                             contentAlignment = Alignment.Center,
                         ) {
-                            DesktopNavigationTabLabel(item, style, compact, chosen || (keepsIcon && compactOwnsInput),
-                                morphProgress?.let { morph })
+                            val paint = if (puff != null) Modifier.graphicsLayer {
+                                val center = frames[item.key]?.center?.x ?: inputWidth / 2f
+                                val panel = platterScale()
+                                val spacing = (frames[item.key]?.width ?: motion.widthPx).coerceAtLeast(1f)
+                                val local = desktopBottomPlatterLabelScale((motion.centerPx - center) / spacing, panel,
+                                    if (initialized && selectedFrame != null) 1f - morph else 0f)
+                                translationX = (center - inputWidth / 2f) * (panel - 1f)
+                                scaleX = local
+                                scaleY = local
+                            } else Modifier
+                            Box(paint) {
+                                DesktopNavigationTabLabel(item, style, compact, chosen || (keepsIcon && compactOwnsInput),
+                                    morphProgress?.let { morph })
+                            }
                         }
                     }
                 }
@@ -362,7 +426,12 @@ internal fun <T> DesktopNavigationCapsule(
                                     .width(with(density) { bounds.width.toDp() }),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                DesktopNavigationTabLabel(item, style, compact, item.key == selected)
+                                val sourceScale = if (puff != null) Modifier.graphicsLayer {
+                                    val scale = 1f + .16f * motion.pressProgress.coerceIn(0f, 1f)
+                                    scaleX = scale
+                                    scaleY = scale
+                                } else Modifier
+                                Box(sourceScale) { DesktopNavigationTabLabel(item, style, compact, item.key == selected) }
                             }
                         }
                     }
@@ -370,16 +439,19 @@ internal fun <T> DesktopNavigationCapsule(
             }
             if (interactive && !compactOwnsInput && selectedFrame != null) {
                 Box(Modifier.matchParentSize().padding(start = tabsInset)
-                    .then(motion.gestureModifier(canTrackFrom = canTrack, onPressChange = topPress)))
+                    .then(motion.gestureModifier(canTrackFrom = canTrack, onPressChange = gesturePress)))
             }
         }
     }
     val expandLabel = glasmioString("expand")
     val outer = if (interactive && compactOwnsInput && onExpand != null) modifier.semantics {
         contentDescription = "$expandLabel: ${compactDescription.orEmpty()}"
-    }.clickable(role = Role.Button, onClick = onExpand) else modifier
+    }.clickable(interactionSource = compactInteraction, indication = null, role = Role.Button, onClick = onExpand) else modifier
     when {
-        owner != null -> Box(outer.bottomContactMember(owner), content = capsule)
+        owner != null -> Box(outer.onSizeChanged { outerWidth = it.width }.onGloballyPositioned { lensAnchor = it }
+            .bottomContactMember(owner, liveMotion = { motion.pressProgress }, press = {
+                bottomLight?.let { ToolbarContactPress(it.position, it.glowProgress, it.dissipationProgress, coordinates) }
+            }, visualScale = ::platterScale), content = capsule)
         trackPlane != null -> Box(outer.onSizeChanged { outerWidth = it.width }
             .then(if (shellVisual != null) Modifier.topTabShellPose(shellVisual) else Modifier)) {
             val material = Modifier.matchParentSize().let {

@@ -5,6 +5,9 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.layout.findRootCoordinates
+import io.github.lladlam.winglass.glass.bottomContactMemberRuns
 import androidx.compose.ui.layout.LayoutCoordinates
 import io.github.lladlam.winglass.glass.render.Backdrop
 import org.jetbrains.skia.RuntimeShaderBuilder
@@ -17,15 +20,62 @@ internal const val MaxToolbarCapsules = 16
 internal class DesktopToolbarGroup(
     val backdrop: Backdrop,
     val bottomLens: io.github.lladlam.winglass.glass.DesktopBottomLensSources? = null,
+    private val bottomPressReachDp: () -> Float = { 0f },
 ) {
-    private data class Member(val coords: LayoutCoordinates, val livePress: () -> Float, val active: () -> Boolean)
+    private data class Member(
+        val coords: LayoutCoordinates, val livePress: () -> Float, val active: () -> Boolean,
+        val press: () -> ToolbarContactPress?, val visualScale: () -> Float,
+    )
     private val members = mutableStateMapOf<Any, Member>()
+    private val tracePlatter = java.lang.Boolean.getBoolean("winglass.qa.traceBottomPlatter")
     var host: LayoutCoordinates? = null
-    fun place(key: Any, coordinates: LayoutCoordinates, livePress: () -> Float, active: () -> Boolean = { true }) {
-        members[key] = Member(coordinates, livePress, active)
-    }
+    fun place(
+        key: Any, coordinates: LayoutCoordinates, livePress: () -> Float, active: () -> Boolean = { true },
+        press: () -> ToolbarContactPress? = { null }, visualScale: () -> Float = { 1f },
+    ) { members[key] = Member(coordinates, livePress, active, press, visualScale) }
     fun release(key: Any) { members.remove(key) }
     fun clear() { members.clear(); host = null; bottomLens?.clear() }
+
+    fun bottomRuns(reach: Float): List<List<ToolbarContactFrame>> {
+        val root = host?.takeIf { it.isAttached } ?: return emptyList()
+        val frames = members.entries.mapNotNull { (key, member) ->
+            val c = member.coords
+            if (!member.active() || !c.isAttached || root.findRootCoordinates() !== c.findRootCoordinates())
+                return@mapNotNull null
+            member.livePress()
+            val raw = Size(c.size.width.toFloat(), c.size.height.toFloat())
+            if (raw.isEmpty()) return@mapNotNull null
+            val origin = root.localPositionOf(c, Offset.Zero)
+            val x = root.localPositionOf(c, Offset(1f, 0f)) - origin
+            val y = root.localPositionOf(c, Offset(0f, 1f)) - origin
+            if (!origin.isValid() || !x.isValid() || !y.isValid()) return@mapNotNull null
+            val points = listOf(origin, origin + x * raw.width, origin + y * raw.height,
+                origin + x * raw.width + y * raw.height)
+            val base = Rect(points.minOf { it.x }, points.minOf { it.y }, points.maxOf { it.x }, points.maxOf { it.y })
+            val scale = member.visualScale().takeIf { it.isFinite() && it > 0f } ?: 1f
+            val pivot = base.center
+            fun expand(value: Offset): Offset = pivot + (value - pivot) * scale
+            val bounds = if (scale == 1f) base else Rect(expand(base.topLeft), expand(base.bottomRight))
+            if (scale != 1f && tracePlatter) println(
+                "BOTTOM_PLATTER ${base.width} ${base.height} ${bounds.width} ${bounds.height} $scale",
+            )
+            if (bounds.isEmpty) return@mapNotNull null
+            val press = member.press()?.takeIf { it.progress > .001f }
+            val pressCoords = press?.localTo ?: c
+            val point = if (press != null && pressCoords.isAttached && press.point.isValid() &&
+                root.findRootCoordinates() === pressCoords.findRootCoordinates()
+            ) root.localPositionOf(pressCoords, press.point) else Offset.Unspecified
+            ToolbarContactFrame(key, bounds, raw, Offset(x.getDistance() * scale, y.getDistance() * scale), point, press)
+        }
+        return bottomContactMemberRuns(frames, reach) { it.bounds }
+    }
+
+    fun sharesBottomPress(key: Any, density: Float): Boolean {
+        val px = density * bottomPressReachDp()
+        if (px <= .001f || backdrop.frame?.shader == null || backdrop.frame.sourceCoordinates?.isAttached != true)
+            return false
+        return bottomRuns(px).any { run -> run.size > 1 && run.any { it.key == key } }
+    }
 
     fun groups(gap: Float) = desktopToolbarRuns(geometry(), gap)
 
@@ -67,10 +117,33 @@ internal fun desktopToolbarRuns(bounds: List<Rect>, gap: Float): List<List<Rect>
     if (run.isNotEmpty()) add(run)
 }
 
-internal data class DesktopToolbarUnion(val capsules: List<Rect>, val smoothness: Float) {
+/** Common lens-source transform in the stationary toolbar host's local coordinates. */
+internal data class DesktopToolbarAffine(val pivot: Offset, val scale: Offset, val reference: Offset) {
+    val valid: Boolean get() = pivot.isValid() && reference.isValid() && scale.isValid() &&
+        scale.x > .0001f && scale.y > .0001f
+
+    fun point(value: Offset) = Offset(
+        pivot.x + (value.x - pivot.x) * scale.x, pivot.y + (value.y - pivot.y) * scale.y,
+    )
+    fun bounds(rect: Rect): Rect = Rect(point(rect.topLeft), point(rect.bottomRight))
+    fun highlight(press: ToolbarSharedPress): ToolbarSharedPress = press.copy(
+        center = point(press.center), radius = Offset(press.radius.x * scale.x, press.radius.y * scale.y),
+        washBounds = bounds(press.washBounds),
+    )
+}
+
+internal data class DesktopToolbarUnion(
+    val capsules: List<Rect>, val smoothness: Float,
+    val press: ToolbarSharedPress? = null,
+    val affine: DesktopToolbarAffine? = null,
+) {
     init { require(capsules.isNotEmpty() && capsules.size <= MaxToolbarCapsules) }
     val paintBounds = Rect(capsules.minOf { it.left }, capsules.minOf { it.top }, capsules.maxOf { it.right },
-        capsules.maxOf { it.bottom }).inflate(smoothness * .25f + 3f)
+        capsules.maxOf { it.bottom }).let { bounds ->
+        // The SDF support is transformed but the physical edge band is not.
+        val contact = bounds.inflate(smoothness * .25f)
+        (affine?.bounds(contact) ?: contact).inflate(3f)
+    }
 }
 
 internal fun RuntimeShaderBuilder.bindToolbarUnion(union: DesktopToolbarUnion) {
@@ -83,6 +156,10 @@ internal fun RuntimeShaderBuilder.bindToolbarUnion(union: DesktopToolbarUnion) {
     }
     uniform("toolbarElements", elements)
     uniform("toolbarMix", union.capsules.size.toFloat(), union.smoothness)
+    union.affine?.let { pose ->
+        uniform("toolbarAffine", pose.pivot.x, pose.pivot.y, 1f / pose.scale.x, 1f / pose.scale.y)
+        uniform("toolbarReferenceCenter", pose.reference.x, pose.reference.y)
+    }
 }
 
 internal val DesktopToolbarUnionShader = DesktopMenuField.substringBefore("uniform float4 incoming;") + """
@@ -104,5 +181,25 @@ float3 glassBoundaryField(float2 p) {
         }
     }
     return a;
+}
+"""
+
+// Same contour before and after projection. Convert its signed distance back to
+// host pixels using the inverse-transpose normal, as in NavigationContactRefraction.kt.
+internal val DesktopToolbarAffineShader = DesktopToolbarUnionShader
+    .replace("float3 glassBoundaryField", "float3 toolbarOriginalField") + """
+uniform float4 toolbarAffine;
+uniform float2 toolbarReferenceCenter;
+float3 glassBoundaryField(float2 p) {
+    float3 raw = toolbarOriginalField(toolbarAffine.xy + (p - toolbarAffine.xy) * toolbarAffine.zw);
+    float2 transformed = raw.yz * toolbarAffine.zw;
+    float m = max(length(transformed), .0001);
+    return float3(raw.x / m, transformed / m);
+}
+float2 toolbarOpticalNormal(float2 p, float2 normal) {
+    float2 depth = p - toolbarReferenceCenter;
+    depth /= max(length(depth), .0001);
+    float2 blended = normal + depth * max(dot(normal, depth), 0.0);
+    return blended / max(length(blended), .0001);
 }
 """

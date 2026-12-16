@@ -5,6 +5,7 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
@@ -21,10 +22,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -41,6 +44,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -52,27 +56,32 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import io.github.lladlam.winglass.LocalGlassAppearance
 import io.github.lladlam.winglass.core.IosTypography
 import io.github.lladlam.winglass.core.LocalGlassColors
+import io.github.lladlam.winglass.core.LocalGlassAppearance as LocalComponentGlassAppearance
 import io.github.lladlam.winglass.core.glasmioString
 import io.github.lladlam.winglass.geometry.ContinuousRoundedRectangle
 import io.github.lladlam.winglass.glass.ConvexCapsule
 import io.github.lladlam.winglass.glass.GlassSurface
 import io.github.lladlam.winglass.glass.GlasmioBackdropProvider
 import io.github.lladlam.winglass.glass.LocalBlurBackdrop
+import io.github.lladlam.winglass.glass.LocalGlassBackdrop
 import io.github.lladlam.winglass.glass.NavigationGlassMaterial
 import io.github.lladlam.winglass.glass.desktopRasterPlane
 import io.github.lladlam.winglass.glass.rememberDesktopRasterPlane
@@ -83,6 +92,25 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 val GlasmioModalSheetShape = ContinuousRoundedRectangle(34.dp)
+// Glasmio c0c1950 distinguishes the full bleed, floating and attached platters.
+internal data class DesktopSheetPlatterStyle(val shape: Shape, val radius: Dp)
+
+internal fun desktopSheetPlatterStyle(
+    placement: IosSheetPlacement,
+    capsularRadius: Dp? = null,
+): DesktopSheetPlatterStyle = when {
+    placement == IosSheetPlacement.FullScreen -> DesktopSheetPlatterStyle(RectangleShape, 0.dp)
+    capsularRadius != null -> DesktopSheetPlatterStyle(ContinuousRoundedRectangle(capsularRadius), capsularRadius)
+    placement == IosSheetPlacement.Floating -> DesktopSheetPlatterStyle(ContinuousRoundedRectangle(32.dp), 32.dp)
+    placement == IosSheetPlacement.CompactEdge ->
+        DesktopSheetPlatterStyle(ContinuousRoundedRectangle(topStart = 38.dp, topEnd = 38.dp), 38.dp)
+    // Desktop does not supply platform rounded-corner insets. Use the source's
+    // 20dp minimum for the two bottom corners instead of guessing a device mask.
+    else -> DesktopSheetPlatterStyle(
+        ContinuousRoundedRectangle(topStart = 38.dp, topEnd = 38.dp, bottomStart = 20.dp, bottomEnd = 20.dp), 38.dp,
+    )
+}
+
 val LocalGlasmioSheetContentPadding = staticCompositionLocalOf { PaddingValues(0.dp) }
 
 @Composable
@@ -97,7 +125,7 @@ fun GlasmioSheetSurface(
     shape: Shape = GlasmioModalSheetShape,
     glassFraction: Float = 1f,
     content: @Composable BoxScope.() -> Unit,
-) = DesktopSheetSurface(modifier, backdrop, shape, glassFraction, directBackplate = false, content = content)
+) = DesktopSheetSurface(modifier, backdrop, shape, glassFraction = glassFraction, directBackplate = false, content = content)
 
 /** The host can record a fresh source while a retained sheet is not redrawn.
  * Schedule at most one repair per unseen source; a normal scene draw acknowledges it first. */
@@ -112,9 +140,11 @@ private fun DesktopSheetSurface(
     modifier: Modifier,
     backdrop: Backdrop,
     shape: Shape = GlasmioModalSheetShape,
+    opticalRadius: Dp = 34.dp,
     glassFraction: Float,
     directBackplate: Boolean,
     contentBackground: (@Composable BoxScope.() -> Unit)? = null,
+    controlLens: DesktopSheetLens? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val fraction = if (LocalGlassAppearance.current.reduceTransparency) 0f
@@ -123,7 +153,14 @@ private fun DesktopSheetSurface(
     val fill = desktopSheetPlateColor(dark, fraction)
     val fractionState = rememberUpdatedState(fraction)
     val sampling = fraction > 0f
-    val plate = rememberDesktopRasterPlane(traceTag = "SHEET_MATERIAL", active = sampling)
+    val activeLens = controlLens?.takeIf { it.hasConsumers }
+    val recordsCustom = activeLens != null && contentBackground != null
+    val recordsPlate = sampling || recordsCustom
+    val plate = rememberDesktopRasterPlane(traceTag = "SHEET_MATERIAL", active = recordsPlate)
+    DisposableEffect(activeLens) {
+        activeLens?.start()
+        onDispose { activeLens?.close() }
+    }
     val sync = remember(backdrop) { SheetBackdropDrawSync() }
     val scope = rememberCoroutineScope()
     DisposableEffect(backdrop, sync, fraction > 0f) {
@@ -158,12 +195,22 @@ private fun DesktopSheetSurface(
             sync.redraw.longValue
             sync.seen = sync.source
             drawContent()
-        }.desktopRasterPlane(plate) else background
+        } else background
+        val material = when {
+            activeLens != null -> liveBackground.onGloballyPositioned {
+                activeLens.locate(it)
+                if (recordsPlate) plate.locate(it)
+            }.drawWithContent {
+                activeLens.record(this, plate.takeIf { recordsPlate }, shape, fill)
+            }
+            recordsPlate -> liveBackground.desktopRasterPlane(plate)
+            else -> liveBackground
+        }
         // Compose the explicit background once, together with the base glass. The
         // grabber, header and body are siblings after this pass, never source pixels.
-        Box(liveBackground) {
+        Box(material) {
             if (sampling) GlassSurface(Modifier.matchParentSize(), backdrop, NavigationGlassMaterial.RegularLarge,
-                cornerRadius = 34.dp, shape = shape, tint = fill) {}
+                cornerRadius = opticalRadius, shape = shape, tint = fill) {}
             else Box(Modifier.matchParentSize().background(fill))
             contentBackground?.invoke(this)
         }
@@ -205,28 +252,37 @@ fun GlasmioBottomSheet(
     val density = LocalDensity.current
     val direction = LocalLayoutDirection.current
     val insets = contentWindowInsets()
+    var presentedPlacement by remember(sheetState) { mutableStateOf<IosSheetPlacement?>(null) }
     GlasmioOverlay(
         dismiss = { if (visible) dismiss() },
         pane = title,
         dismissOnEscape = dismissOnBackPress,
-        dismissOnOutsideClick = dismissOnClickOutside,
+        dismissOnOutsideClick = dismissOnClickOutside &&
+            presentedPlacement != null && presentedPlacement != IosSheetPlacement.FullScreen,
         dim = Color.Black.copy(alpha = (if (dark) .48f else .20f) * sheetState.presentationProgress.coerceIn(0f, 1f)),
     ) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             if (constraints.maxWidth <= 0 || constraints.maxHeight <= 0) return@BoxWithConstraints
-            var fitHeight by remember { mutableIntStateOf(0) }
             val layout = IosSheetLayout.page(
                 constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat(),
                 insets.getTop(density).toFloat(), insets.getLeft(density, direction).toFloat(),
                 insets.getBottom(density).toFloat(), insets.getRight(density, direction).toFloat(),
                 0f, density.density, !skipPartiallyExpanded && !fitContent, edgeAttachedInCompactHeight,
             )
-            val anchors = layout.anchors(skipPartiallyExpanded || fitContent,
-                if (fitContent && fitHeight > 0) fitHeight.toFloat() else null)
-            SideEffect { sheetState.updateAnchors(anchors, density.density, layout.fullTop) }
+            val fullScreen = layout.placement == IosSheetPlacement.FullScreen
+            val contentSized = fitContent && !fullScreen
+            var fitHeight by remember(contentSized) { mutableIntStateOf(0) }
+            val anchors = layout.anchors(skipPartiallyExpanded || contentSized,
+                if (contentSized && fitHeight > 0) fitHeight.toFloat() else null)
+            SideEffect {
+                presentedPlacement = layout.placement
+                sheetState.updateAnchors(anchors, density.density, layout.fullTop)
+            }
             val first = anchors.medium ?: anchors.large
             val offset = if (sheetState.hasAnchors) sheetState.offset else anchors.hidden
-            val frame = layout.frame(offset, first, fullHeightDetentAvailable = !fitContent)
+            val frame = layout.frame(offset, first, fullHeightDetentAvailable = !contentSized)
+            val capsule = if (frame.capsularProgress > 0f) with(density) { (frame.naturalHeight / 2f).toDp() } else null
+            val platterStyle = remember(layout.placement, capsule) { desktopSheetPlatterStyle(layout.placement, capsule) }
             val glass = remember(sheetState) { Animatable(1f) }
             val glassTarget = desktopSheetGlassTarget(frame.expansionProgress, sheetState.isVisible,
                 visible && sheetState.targetValue != GlasmioSheetValue.Hidden)
@@ -238,37 +294,82 @@ fun GlasmioBottomSheet(
             val panelHeight = with(density) { frame.visibleHeight.coerceAtLeast(1f).toDp() }
             val drag = rememberDraggableState { amount -> sheetState.dragBy(amount) }
             val largest by rememberUpdatedState(anchors.large)
+            val expandOnScroll by rememberUpdatedState(prefersScrollingExpandsWhenScrolledToEdge)
             val onScrollHidden by rememberUpdatedState<(()->Unit)> { if (visible) dismiss() }
-            val scrollConnection = remember(sheetState, scope) {
-                DesktopSheetScrollConnection(sheetState, scope, { largest }, { onScrollHidden() })
+            val reboundExtent = with(density) { 100.dp.toPx() }
+            val rebound = remember(sheetState, scope, reboundExtent) { DesktopSheetContentOverscroll(scope, reboundExtent) }
+            val underlyingOverscroll = LocalOverscrollFactory.current
+            val contentOverscroll = remember(rebound, underlyingOverscroll, fullScreen) {
+                if (fullScreen) underlyingOverscroll else rebound.factory(underlyingOverscroll)
             }
-            DisposableEffect(scrollConnection, prefersScrollingExpandsWhenScrolledToEdge) {
+            val scrollConnection = remember(sheetState, scope, rebound) {
+                DesktopSheetScrollConnection(sheetState, scope, { largest }, { expandOnScroll }, { onScrollHidden() }, rebound)
+            }
+            DisposableEffect(scrollConnection, prefersScrollingExpandsWhenScrolledToEdge, fullScreen) {
                 onDispose { scrollConnection.dispose() }
+            }
+            val gripInteractions = remember(sheetState) { DesktopSheetDragInteractions() }
+            val headerInteractions = remember(sheetState) { DesktopSheetDragInteractions() }
+            fun verticalDrag(enabled: Boolean, interactions: DesktopSheetDragInteractions): Modifier =
+                Modifier.draggable(
+                    drag, Orientation.Vertical, enabled = enabled,
+                    interactionSource = interactions,
+                    startDragImmediately = sheetState.isAnimationRunning,
+                    onDragStarted = { scrollConnection.handOffToHandle(); sheetState.beginDrag() },
+                    onDragStopped = { speed ->
+                        if (visible) {
+                            if (interactions.cancelled) sheetState.cancelDrag()
+                            else {
+                                sheetState.endDrag(speed)
+                                if (sheetState.currentValue == GlasmioSheetValue.Hidden) dismiss()
+                            }
+                        }
+                    },
+                )
+            // As in Glasmio, a header drives the sheet instead of body-first scrolling
+            // only when that policy is disabled. The hit plane sits behind controls:
+            // a drag that starts on a control never enters this plane.
+            val headerEnabled = visible && !fullScreen && !prefersScrollingExpandsWhenScrolledToEdge
+            val headerHitPlane = verticalDrag(headerEnabled, headerInteractions)
+                .then(if (headerEnabled) Modifier else Modifier.blockOutsideTap())
+            val baseLens = LocalGlassBackdrop.current
+            val controlLens = if (LocalComponentGlassAppearance.current.usesRefraction) {
+                remember(baseLens, scope) { DesktopSheetLens(baseLens, scope) }
+            } else null
+            val bodyContent: @Composable ColumnScope.() -> Unit = {
+                val body = this
+                CompositionLocalProvider(
+                    LocalDesktopSheetLens provides controlLens,
+                    LocalOverscrollFactory provides contentOverscroll,
+                ) { content.invoke(body) }
             }
             DesktopSheetSurface(
                 modifier.offset { IntOffset(frame.visibleLeft.roundToInt(), frame.visibleTop.roundToInt()) }
-                    .width(panelWidth).heightIn(max = panelHeight).blockOutsideTap(),
-                backdrop, glassFraction = glass.value,
+                    .width(panelWidth)
+                    .then(if (fullScreen) Modifier.height(panelHeight) else Modifier.heightIn(max = panelHeight))
+                    .blockOutsideTap(),
+                backdrop, shape = platterStyle.shape, opticalRadius = platterStyle.radius, glassFraction = glass.value,
                 directBackplate = contentBackground == null && topBarBlurProgress <= .001f,
                 contentBackground = contentBackground,
+                controlLens = controlLens,
             ) {
+                val navigationInsets = contentNavigationBarInsets()
+                val contentInsets = if (fullScreen) {
+                    val horizontal = maxOf(insets.getLeft(density, direction), insets.getRight(density, direction))
+                    navigationInsets.union(WindowInsets(horizontal, insets.getTop(density), horizontal, insets.getBottom(density)))
+                } else navigationInsets
                 Column(
-                    Modifier.fillMaxWidth().windowInsetsPadding(contentNavigationBarInsets())
-                        .onSizeChanged { if (it.height > 0 && (fitHeight == 0 || !sheetState.isDragging)) fitHeight = it.height },
+                    Modifier.fillMaxWidth().windowInsetsPadding(contentInsets)
+                        .onSizeChanged {
+                            if (contentSized && it.height > 0 && (fitHeight == 0 || !sheetState.isDragging)) fitHeight = it.height
+                        },
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     val expanded = sheetState.currentValue == GlasmioSheetValue.Large
                     val label = glasmioString(if (expanded && sheetState.hasMediumDetent) "collapse" else "expand")
-                    Box(
+                    if (!fullScreen) Box(
                         Modifier.fillMaxWidth().heightIn(min = 24.dp)
-                            .draggable(
-                                drag, Orientation.Vertical,
-                                onDragStarted = { scrollConnection.handOffToHandle(); sheetState.beginDrag() },
-                                onDragStopped = { speed ->
-                                    sheetState.endDrag(speed)
-                                    if (sheetState.currentValue == GlasmioSheetValue.Hidden && visible) dismiss()
-                                },
-                            )
+                            .then(verticalDrag(visible, gripInteractions))
                             .semantics { contentDescription = label }
                             .clickable(role = Role.Button) {
                                 scope.launch {
@@ -279,25 +380,73 @@ fun GlasmioBottomSheet(
                     ) {
                         Box(Modifier.size(36.dp, 5.dp).background(LocalGlassColors.current.tertiaryContent, ConvexCapsule))
                     }
-                    if (topBar != null) {
-                        val blurProgress = topBarBlurProgress.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
-                        val sheet = LocalDesktopSheetMaterial.current
-                        val chromeBackdrop = sheet?.chromePlate?.takeIf { sheet.vibrancy > 0f }
-                        Box(Modifier.fillMaxWidth()) {
-                            if (blurProgress > .001f) GlassSurface(
-                                Modifier.matchParentSize(), chromeBackdrop ?: backdrop, NavigationGlassMaterial.RegularMedium,
-                                cornerRadius = 0.dp, tint = LocalGlassColors.current.elevatedBackground.copy(alpha = .26f * blurProgress),
-                                sampleBackdrop = chromeBackdrop != null,
-                            ) {}
-                            GlasmioBackdropProvider(chromeBackdrop ?: emptyBackdrop()) { topBar() }
-                        }
-                    } else if (title.isNotEmpty()) Text(title, Modifier.padding(bottom = 8.dp), style = IosTypography.headline)
-                    Column(Modifier.fillMaxWidth().then(
-                        if (prefersScrollingExpandsWhenScrolledToEdge) Modifier.nestedScroll(scrollConnection) else Modifier,
-                    ), content = content)
+                    val nested = if (fullScreen) Modifier else Modifier.desktopSheetScrollInput(scrollConnection).nestedScroll(scrollConnection)
+                    if (topBar != null && !contentSized) {
+                        DesktopSheetScrollingBody(topBar, topBarBlurProgress, headerHitPlane, nested, rebound, bodyContent)
+                    } else {
+                        if (topBar != null) {
+                            val blurProgress = topBarBlurProgress.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
+                            val sheet = LocalDesktopSheetMaterial.current
+                            val chromeBackdrop = sheet?.chromePlate?.takeIf { sheet.vibrancy > 0f }
+                            Box(Modifier.fillMaxWidth()) {
+                                Box(Modifier.matchParentSize().then(headerHitPlane))
+                                if (blurProgress > .001f) GlassSurface(
+                                    Modifier.matchParentSize(), chromeBackdrop ?: backdrop, NavigationGlassMaterial.RegularMedium,
+                                    cornerRadius = 0.dp, tint = LocalGlassColors.current.elevatedBackground.copy(alpha = .26f * blurProgress),
+                                    sampleBackdrop = chromeBackdrop != null,
+                                ) {}
+                                GlasmioBackdropProvider(chromeBackdrop ?: emptyBackdrop()) {
+                                    CompositionLocalProvider(LocalDesktopSheetLens provides null) { topBar() }
+                                }
+                            }
+                        } else if (title.isNotEmpty()) Text(title, Modifier.padding(bottom = 8.dp), style = IosTypography.headline)
+                        Column(Modifier.fillMaxWidth().then(nested), content = bodyContent)
+                    }
                 }
             }
-            windowOverlay?.invoke(this)
+            if (windowOverlay != null) {
+                val parent = this
+                CompositionLocalProvider(LocalDesktopSheetLens provides controlLens) {
+                    windowOverlay.invoke(parent)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DesktopSheetScrollingBody(
+    topBar: @Composable () -> Unit,
+    progress: Float,
+    headerHitPlane: Modifier,
+    nested: Modifier,
+    rebound: DesktopSheetContentOverscroll,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val density = LocalDensity.current
+    var measuredHeaderPx by remember(density.density) { mutableIntStateOf(with(density) { 46.dp.roundToPx() }) }
+    val header = with(density) { measuredHeaderPx.toDp() }
+    val reveal = if (progress.isFinite()) progress.coerceIn(0f, 1f) else 0f
+    val sheet = LocalDesktopSheetMaterial.current
+    val chrome = sheet?.chromePlate?.takeIf { sheet.vibrancy > 0f }
+    val band = if (chrome != null && reveal > .001f && header > 0.dp)
+        rememberSheetScrollBand(rebound) else null
+    Box(Modifier.fillMaxWidth()) {
+        CompositionLocalProvider(LocalGlasmioSheetContentPadding provides PaddingValues(top = header)) {
+            Column(Modifier.fillMaxWidth().heightIn(min = header)
+                .then(if (band != null && chrome != null) Modifier.desktopSheetScrollEdge(band, chrome, header, reveal)
+                    else Modifier).then(nested), content = content)
+        }
+        Box(Modifier.fillMaxWidth().onSizeChanged { if (it.height > 0) measuredHeaderPx = it.height }) {
+            Box(Modifier.matchParentSize().then(headerHitPlane))
+            if (reveal > .001f) {
+                val surface = Modifier.matchParentSize()
+                val fill = LocalGlassColors.current.elevatedBackground
+                Box(surface.background(if (chrome == null) fill else fill.copy(alpha = .26f * reveal)))
+            }
+            GlasmioBackdropProvider(band?.chromeBackdrop ?: chrome ?: emptyBackdrop()) {
+                CompositionLocalProvider(LocalDesktopSheetLens provides null) { topBar() }
+            }
         }
     }
 }

@@ -2,6 +2,9 @@
 package io.github.lladlam.winglass.glass
 
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.findRootCoordinates
+import io.github.lladlam.winglass.DesktopToolbarAffine
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.withTransform
@@ -15,23 +18,37 @@ import io.github.lladlam.winglass.glass.render.backdropTransform
 internal class DesktopBottomLensSources(
     private val underlay: Backdrop,
     val materialLayer: GraphicsLayer,
+    private val lensScale: (Float) -> Offset?,
 ) {
+    private data class Lens(val anchor: () -> LayoutCoordinates?, val lift: () -> Float)
     private data class Neighbor(
         val layer: GraphicsLayer,
         val coordinates: LayoutCoordinates,
         val active: () -> Boolean,
     )
 
-    private val lenses = mutableStateMapOf<Any, Unit>()
+    private val lenses = mutableStateMapOf<Any, Lens>()
     private var generation = 0L
     private val recordedAt = mutableMapOf<Any, Long>()
     private val neighbors = mutableStateMapOf<Any, Neighbor>()
     var materialCoordinates: LayoutCoordinates? = null
     val capturing: Boolean get() = lenses.isNotEmpty()
 
-    fun begin(key: Any) {
+    fun begin(key: Any, anchor: () -> LayoutCoordinates?, lift: () -> Float) {
         if (lenses.isEmpty()) generation++
-        lenses[key] = Unit
+        lenses[key] = Lens(anchor, lift)
+    }
+
+    fun affine(): DesktopToolbarAffine? {
+        val host = materialCoordinates?.takeIf { it.isAttached } ?: return null
+        val lens = lenses.values.firstOrNull() ?: return null
+        val factor = lensScale(lens.lift()) ?: return null
+        if (factor == Offset(1f, 1f)) return null
+        val child = lens.anchor()?.takeIf { it.isAttached && it.findRootCoordinates() === host.findRootCoordinates() }
+            ?: return null
+        val pivot = host.localPositionOf(child, Offset(child.size.width / 2f, child.size.height / 2f))
+        return DesktopToolbarAffine(pivot, factor, Offset(host.size.width / 2f, host.size.height / 2f))
+            .takeIf { it.valid }
     }
     fun end(key: Any) { lenses.remove(key) }
 
@@ -57,12 +74,21 @@ internal class DesktopBottomLensSources(
 
     fun drawNeighbors(scope: DrawScope, coordinates: LayoutCoordinates?) = with(scope) {
         if (!capturing) return@with
-        for ((key, member) in neighbors) {
-            if (!member.active() || recordedAt[key] != generation) continue
-            val matrix = backdropTransform(member.coordinates, coordinates, crossWindow = false) ?: continue
-            // Map the actual (possibly animated) button transform into the optical destination.
-            // An inactive or unplaced member never contributes a stale raster.
-            withTransform({ transform(matrix) }) { drawLayer(member.layer) }
+        val pose = affine()
+        val host = materialCoordinates
+        val outer = if (pose != null) backdropTransform(host, coordinates, crossWindow = false) ?: return@with else null
+        val paint: DrawScope.() -> Unit = {
+            for ((key, member) in neighbors) {
+                if (!member.active() || recordedAt[key] != generation) continue
+                val matrix = backdropTransform(member.coordinates, if (pose == null) coordinates else host,
+                    crossWindow = false) ?: continue
+                withTransform({ transform(matrix) }) { drawLayer(member.layer) }
+            }
         }
+        if (pose != null && outer != null) {
+            withTransform({ transform(outer) }) {
+                withTransform({ scale(pose.scale.x, pose.scale.y, pose.pivot) }, paint)
+            }
+        } else paint()
     }
 }

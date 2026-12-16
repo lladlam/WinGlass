@@ -31,6 +31,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import io.github.lladlam.winglass.core.GlasmioTheme
+import io.github.lladlam.winglass.core.LocalGlassAppearance
 import io.github.lladlam.winglass.glass.LocalGlassBackdrop
 import io.github.lladlam.winglass.glass.render.Backdrop
 import io.github.lladlam.winglass.glass.render.backdropTransform
@@ -54,7 +55,10 @@ fun Modifier.glasmioControlBackground(brush: Brush, shape: Shape = RectangleShap
 private fun Modifier.provideControlLensPaint(shape: Shape, paint: DrawScope.() -> Unit): Modifier {
     val host = LocalGlassBackdrop.current
     val fallback = rememberCanvasBackdrop(GlasmioTheme.colors.groupedBackground)
-    val base = if (host === emptyBackdrop()) fallback else host
+    val sheet = LocalDesktopSheetLens.current?.takeIf {
+        it.base === host && LocalGlassAppearance.current.usesRefraction
+    }
+    val base = sheet ?: if (host === emptyBackdrop()) fallback else host
     val density = LocalDensity.current
     val direction = LocalLayoutDirection.current
     val currentPaint by rememberUpdatedState(paint)

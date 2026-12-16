@@ -1,5 +1,7 @@
 package io.github.lladlam.winglass.sample
 
+import androidx.compose.ui.graphics.graphicsLayer
+
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
@@ -28,11 +30,15 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.delay
 
 @Composable
-internal fun BottomLensPlaneFixture(dark: Boolean, reduced: Boolean, rtl: Boolean, marker: Boolean) {
+internal fun BottomLensPlaneFixture(
+    dark: Boolean, reduced: Boolean, rtl: Boolean, marker: Boolean,
+    pressDetached: Boolean = false, pressScale: Boolean = false, lensAffine: Boolean = false,
+) {
     WinGlassTheme(dark = dark, appearance = GlassAppearance(reduceTransparency = reduced)) {
         CompositionLocalProvider(LocalLayoutDirection provides if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr) {
             var selected by remember { mutableStateOf("Explore") }
             val draws = remember { AtomicInteger() }
+            LaunchedEffect(selected) { println("PORTAL_SELECT $selected") }
             LaunchedEffect(Unit) {
                 while (true) {
                     delay(300)
@@ -59,7 +65,15 @@ internal fun BottomLensPlaneFixture(dark: Boolean, reduced: Boolean, rtl: Boolea
             ) {
                 BottomNavigationContact(
                     io.github.lladlam.winglass.glass.LocalGlassBackdrop.current,
-                    Modifier.align(Alignment.BottomCenter).padding(bottom = 28.dp).width(194.dp),
+                    Modifier.align(Alignment.BottomCenter).padding(bottom = 28.dp)
+                        .width(if (pressDetached) 225.dp else 194.dp)
+                        .graphicsLayer {
+                            if (pressScale) { scaleX = .84f; scaleY = 1.15f }
+                        },
+                    mergedProgress = null,
+                    lensSourceScale = if (lensAffine) ({ lift ->
+                        Offset(1f - .27f * lift.coerceIn(0f, 1f), 1f + .22f * lift.coerceIn(0f, 1f))
+                    }) else null,
                 ) {
                     GlasmioNavigationBar(items, selected, { selected = it }, Modifier.zIndex(1f)
                         .onGloballyPositioned {
@@ -69,7 +83,7 @@ internal fun BottomLensPlaneFixture(dark: Boolean, reduced: Boolean, rtl: Boolea
                     Spacer(Modifier.width(2.dp))
                     GlasmioIconButton(
                         onClick = { selected = "Neighbor" },
-                        modifier = Modifier.offset(x = (-18).dp).onGloballyPositioned {
+                        modifier = Modifier.offset(x = if (pressDetached) 13.dp else (-18).dp).onGloballyPositioned {
                             val r = it.boundsInWindow()
                             println("PORTAL-NEIGHBOR ${r.left} ${r.top} ${r.right} ${r.bottom}")
                         },

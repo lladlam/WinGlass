@@ -72,14 +72,34 @@ fun main(args: Array<String>) = application {
         undecorated = capturePath != null,
         resizable = capturePath == null,
         title = if (glasmioCatalog) "WinGlass Glasmio catalog" else if (bottomLensPlane) "WinGlass bottom lens plane fixture" else if (bottomContact) "WinGlass bottom contact fixture" else if (button) "WinGlass button fixture" else if (sheetDetent) "WinGlass sheet detent fixture" else if (editing) "WinGlass editing fixture" else if (messages) "WinGlass message fixture" else if (sidebarExtension) "WinGlass sidebar extension fixture" else if (scaffold) "WinGlass scaffold fixture" else if (toolbarContour) "WinGlass toolbar contour fixture" else if (keyedToolbar) "WinGlass keyed toolbar fixture" else if (toolbar) "WinGlass toolbar fixture" else if (volume) "WinGlass volume fixture" else if (rangeProbe) "WinGlass range probe" else if (menu) "WinGlass menu fixture" else if (optics) "WinGlass optical fixture" else "WinGlass",
-        state = rememberWindowState(width = 900.dp, height = if (optics) 600.dp else 650.dp),
+        state = rememberWindowState(width = if (sheetDetent && "--narrow-sheet-fixture" in args) 490.dp else 900.dp,
+            height = when {
+                sheetDetent && "--sheet-compact-window" in args -> 360.dp
+                optics -> 600.dp
+                else -> 650.dp
+            }),
     ) {
         if (glasmioCatalog) {
             val base = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides
                 (catalogFontScale?.let { Density(base.density, it) } ?: base)) { GlasmioCatalogPort() }
-        } else if (bottomLensPlane) BottomLensPlaneFixture(darkFixture, "--reduced" in args, "--rtl" in args, "--blank-marker" !in args) else if (bottomContact) BottomContactFixture(darkFixture, "--reduced" in args, "--rtl" in args) else if (button) ButtonFixture(darkFixture) else if (sheetDetent) SheetDetentFixture(darkFixture, "--reduced" in args, "--cells" in args,
-            customBackground = "--custom-sheet-background" in args, topBar = "--sheet-top-bar" in args) else if (editing) EditingFixture(darkFixture) else if (messages) MessageFixture(darkFixture, "--rtl" in args) else if (sidebarExtension) SidebarExtensionFixture(darkFixture, "--rtl" in args, "--reduced" in args, "--plain-sidebar" !in args, sidebarInputs, "--top-tab-lens-fixture" in args, "--no-top-tab-marker" !in args) else if (scaffold) ScaffoldFixture(darkFixture) else if (toolbarContour) ToolbarContourFixture("--rtl" in args, "--reduced" in args) else if (keyedToolbar) KeyedToolbarFixture("--rtl" in args) else if (toolbar) ToolbarFixture(darkFixture) else if (volume) VolumeFixture(darkFixture) else if (rangeProbe) RangeProbeFixture()
+        } else if (bottomLensPlane) BottomLensPlaneFixture(darkFixture, "--reduced" in args, "--rtl" in args, "--blank-marker" !in args,
+            pressDetached = "--press-detached" in args, pressScale = "--press-scale" in args, lensAffine = "--lens-affine" in args) else if (bottomContact) BottomContactFixture(darkFixture, "--reduced" in args, "--rtl" in args) else if (button) ButtonFixture(darkFixture) else if (sheetDetent) SheetDetentFixture(darkFixture, "--reduced" in args, "--cells" in args,
+            customBackground = "--custom-sheet-background" in args, topBar = "--sheet-top-bar" in args,
+            scrollEdge = "--sheet-scroll-edge" in args, rtl = "--rtl" in args,
+            lensFixture = "--sheet-lens-fixture" in args, programmatic = "--sheet-programmatic-fixture" in args,
+            programmaticSimple = "--sheet-programmatic-simple" in args,
+            omitProgrammaticSource = "--sheet-programmatic-no-source" in args,
+            programmaticAnimate = "--sheet-programmatic-animate" in args,
+            windowLensFixture = "--sheet-window-lens" in args,
+            windowLensControl = "--sheet-window-lens-control" in args,
+            bodyLensFixture = "--sheet-body-lens" in args,
+            ephemeralBodyLens = "--sheet-body-lens-ephemeral" in args,
+            headerDragFixture = "--sheet-header-drag" in args,
+            headerDragBodyFirst = "--sheet-header-drag-body-first" in args,
+            headerDragFit = "--sheet-header-drag-fit" in args,
+            compactFixture = "--sheet-compact-window" in args,
+            compactEdge = "--sheet-compact-edge" in args) else if (editing) EditingFixture(darkFixture) else if (messages) MessageFixture(darkFixture, "--rtl" in args) else if (sidebarExtension) SidebarExtensionFixture(darkFixture, "--rtl" in args, "--reduced" in args, "--plain-sidebar" !in args, sidebarInputs, "--top-tab-lens-fixture" in args, "--no-top-tab-marker" !in args) else if (scaffold) ScaffoldFixture(darkFixture) else if (toolbarContour) ToolbarContourFixture("--rtl" in args, "--reduced" in args) else if (keyedToolbar) KeyedToolbarFixture("--rtl" in args) else if (toolbar) ToolbarFixture(darkFixture) else if (volume) VolumeFixture(darkFixture) else if (rangeProbe) RangeProbeFixture()
         else if (menu) MenuFixture(darkFixture, "--cascade" in args, captureOpen)
         else if (optics) OpticalFixture(darkFixture, restingFixture)
         else DesktopCatalog()

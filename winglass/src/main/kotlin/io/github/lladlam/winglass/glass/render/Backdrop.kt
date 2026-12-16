@@ -56,6 +56,7 @@ internal fun DrawScope.drawBackdropFrame(
     frame: BackdropFrame, coordinates: LayoutCoordinates?, crossWindow: Boolean = false,
     rasterScale: Float = 1f,
 ) {
+    frame.observeDrawRevision?.invoke()
     val pixels = frame.sourceLevel() ?: return
     val matrix = backdropTransform(frame.sourceCoordinates, coordinates, crossWindow) ?: return
     withTransform({ transform(matrix) }) {

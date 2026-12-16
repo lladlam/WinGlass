@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -25,6 +26,10 @@ import kotlin.math.roundToInt
 internal class BackdropFrame(
     val workingRange: GlassWorkingPrecision = GlassWorkingPrecision.Sdr8,
 ) {
+    // A bounded producer can invalidate its retained consumers before the scene
+    // draw. Raster uploads themselves never write observable state.
+    var observeDrawRevision: (() -> Unit)? = null
+    var hostContentChanges: GlassHostContentChanges? = null
     var sourceCoordinates: LayoutCoordinates? = null
     var shader: Shader? = null
         set(value) {
@@ -84,6 +89,12 @@ fun GlassBackdropHost(
     val workingRange = LocalGlassDynamicRange.current.workingPrecision
     val frame = remember(workingRange) { BackdropFrame(workingRange) }
     val backdrop = remember(frame) { Backdrop(frame) }
+    val scope = rememberCoroutineScope()
+    val contentChanges = remember(frame, scope) { GlassHostContentChanges(scope) }
+    DisposableEffect(frame, contentChanges) {
+        frame.hostContentChanges = contentChanges
+        onDispose { frame.hostContentChanges = null; contentChanges.close() }
+    }
     val sample = !LocalGlassAppearance.current.reduceTransparency
     DisposableEffect(frame, sample) {
         onDispose { frame.releaseBuffer() }
@@ -98,7 +109,7 @@ fun GlassBackdropHost(
                         buffer.canvas.clear(0)
                         drawContext.canvas = buffer.canvas.asComposeCanvas()
                         try {
-                            drawContent()
+                            contentChanges.record { drawContent() }
                         } finally {
                             drawContext.canvas = canvas
                         }
@@ -110,6 +121,7 @@ fun GlassBackdropHost(
                             )
                         }
                         frame.publishHostFrame()
+                        contentChanges.publish()
                     }
                     // The snapshot is the optical input only. Drawing sampled content into
                     // the Compose scene keeps retained child layers (e.g. scroll and text)
