@@ -99,7 +99,9 @@ private class PageOverscrollScope {
         override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
             // Scrollable children keep their own effect. Refresh and other nested consumers
             // have already had their turn before the fallback receives this remainder.
-            if (nativeScrollDepth > 0 || available.y == 0f || source != NestedScrollSource.UserInput) {
+            // Wheel bursts may have no onPostFling/release on desktop. Do not retain
+            // a touch displacement for a pointer that was never pressed.
+            if (isWheelScroll || nativeScrollDepth > 0 || available.y == 0f || source != NestedScrollSource.UserInput) {
                 return Offset.Zero
             }
             hasFallbackDrag = true
@@ -182,6 +184,9 @@ private class TrackedPageOverscrollEffect(
         source: NestedScrollSource,
         performScroll: (Offset) -> Offset,
     ): Offset {
+        // Still dispatch the real scroll and unconsumed remainder to ancestors.
+        // Only the elastic child transform is bypassed for a wheel burst.
+        if (page.isWheelScroll) return performScroll(delta)
         val vertical = delta.y != 0f
         if (vertical) page.nativeScrollDepth++
         try {

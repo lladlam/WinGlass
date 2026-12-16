@@ -10,6 +10,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableLongStateOf
+import io.github.lladlam.winglass.glass.render.LocalPortableBackdrop
+import io.github.lladlam.winglass.glass.render.PortableBackdropCapture
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
@@ -23,6 +26,7 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import io.github.lladlam.winglass.glass.DesktopBottomLensSources
 import io.github.lladlam.winglass.glass.NavigationGlassMaterial
 import io.github.lladlam.winglass.glass.NativeControlLensStyle
 import io.github.lladlam.winglass.glass.clearGlassDiffusionBlurRadius
@@ -64,7 +68,7 @@ fun GlassSurface(
     content: @Composable BoxScope.() -> Unit,
 ) {
     OpticalGlassSurface(modifier, cornerRadius, blurRadius, refraction, tint, shape, fallbackColor,
-        magnification, sampleTarget, adaptiveAppearance, null, content)
+        magnification, sampleTarget, adaptiveAppearance, null, null, content)
 }
 
 @Composable
@@ -80,10 +84,22 @@ internal fun OpticalGlassSurface(
     sampleTarget: Offset?,
     adaptiveAppearance: Boolean,
     spec: DesktopMaterialSpec?,
+    bottomSources: DesktopBottomLensSources? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val appearance = LocalGlassAppearance.current
     val frame = LocalBackdropFrame.current
+    val customSource = LocalPortableBackdrop.current
+    val precision = LocalGlassDynamicRange.current.workingPrecision
+    val customCapture = remember(customSource, precision) {
+        customSource?.let { PortableBackdropCapture(precision) }
+    }
+    val customEpoch = remember(customSource) { mutableLongStateOf(0L) }
+    DisposableEffect(customSource, customCapture) {
+        var serial = 0L
+        val detach = customSource?.observeSourceChanges { customEpoch.longValue = ++serial }
+        onDispose { detach?.invoke(); customCapture?.close() }
+    }
     val placement = remember { SurfacePlacement() }
     val controlContent = remember { ControlContentFrame() }
     val capturesControl = spec?.controlStyle == NativeControlLensStyle.SegmentedIndicator ||
@@ -152,12 +168,16 @@ internal fun OpticalGlassSurface(
                 is Outline.Generic -> outline.path
             }
             onDrawWithContent {
-                val shader = frame?.shader
-                val source = frame?.sourceCoordinates
                 val coordinates = placement.coordinates
+                val activeFrame = if (frame == null && !appearance.reduceTransparency && customCapture != null && customSource != null) {
+                    customEpoch.longValue // Observe application source recordings in this draw.
+                    customCapture.capture(customSource, this, coordinates)
+                } else frame
+                val shader = activeFrame?.shader
+                val source = activeFrame?.sourceCoordinates
                 val sample = !appearance.reduceTransparency && shader != null &&
                     source?.isAttached == true && coordinates?.isAttached == true
-                fun paintGlass(control: org.jetbrains.skia.Shader? = null): Boolean {
+                fun paintGlass(control: org.jetbrains.skia.Shader? = null, padding: Float = 0f): Boolean {
                     if (sample) {
                         return drawGlass(
                             backdrop = shader,
@@ -174,8 +194,9 @@ internal fun OpticalGlassSurface(
                             optics = optics,
                             cornerRadii = radii,
                             allowOuterStroke = nativeStroke && optics?.controlKind == 0f,
-                            frame = frame,
+                            frame = activeFrame,
                             controlContent = control,
+                            controlContentPadding = padding,
                         )
                     } else {
                         clipPath(mask) { drawRect(fallbackColor) }
@@ -185,21 +206,29 @@ internal fun OpticalGlassSurface(
                 if (sample && activeControl && optics?.lift?.let { it > 0f } == true &&
                     size.width in 1f..1024f && size.height in 1f..512f
                 ) {
-                    val buffer = controlContent.bufferFor(kotlin.math.ceil(size.width).toInt(),
-                        kotlin.math.ceil(size.height).toInt())
+                    // Rays can reach beyond the laid-out lens, including a neighboring glyph.
+                    // A transparent guard band permits that without enlarging the hit area.
+                    val pad = if (bottomSources != null) 36.dp.roundToPx() else 0
+                    val buffer = controlContent.bufferFor(kotlin.math.ceil(size.width).toInt() + pad * 2,
+                        kotlin.math.ceil(size.height).toInt() + pad * 2)
                     val canvas = drawContext.canvas
                     buffer.canvas.clear(0)
                     drawContext.canvas = buffer.canvas.asComposeCanvas()
+                    buffer.canvas.save()
                     try {
+                        buffer.canvas.translate(pad.toFloat(), pad.toFloat())
+                        bottomSources?.drawNeighbors(this@onDrawWithContent, coordinates)
                         this@onDrawWithContent.drawContent()
                     } finally {
+                        buffer.canvas.restore()
                         drawContext.canvas = canvas
                     }
                     val warped = buffer.makeImageSnapshot().use { image ->
                         image.makeShader(org.jetbrains.skia.FilterTileMode.DECAL,
                             org.jetbrains.skia.FilterTileMode.DECAL, org.jetbrains.skia.SamplingMode.LINEAR).use {
                             var rendered = false
-                            if (nativeStroke) rendered = paintGlass(it) else clipPath(mask) { rendered = paintGlass(it) }
+                            if (nativeStroke) rendered = paintGlass(it, pad.toFloat())
+                            else clipPath(mask) { rendered = paintGlass(it, pad.toFloat()) }
                             rendered
                         }
                     }

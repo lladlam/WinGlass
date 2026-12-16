@@ -29,6 +29,19 @@ class NavigationScrollTest {
             delta, Offset.Zero, NestedScrollSource.UserInput))
     }
 
+    @Test fun changingPagesDoesNotCarryAnIncompleteGesture() {
+        val state = newState()
+        drag(state, 38f)
+        assertTrue(state.isTracking)
+        state.showCompact(true)
+        assertTrue(state.isCompact)
+        assertFalse(state.isTracking)
+        state.nestedScrollConnection.onPostScroll(Offset(0f, 500f), Offset.Zero, NestedScrollSource.SideEffect)
+        assertTrue(state.isCompact)
+        state.showCompact(false)
+        assertEquals(0f, state.progress, 0f)
+    }
+
     @Test fun nativeDistanceAndEligibilityRemainInPhysicalPoints() {
         for (density in listOf(1f, 2.75f)) for (eligible in listOf(false, true)) {
             val state = newState(range = 96f * density - if (eligible) 0f else .01f,

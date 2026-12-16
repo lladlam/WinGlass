@@ -134,6 +134,13 @@ class GlasmioNavigationScrollState internal constructor(initialCompact: Boolean)
         phase = Inactive
     }
 
+    /** Transfer presentation to a different page without carrying across a previous drag. */
+    fun showCompact(compact: Boolean) {
+        finishGesture()
+        setEndpoint(compact)
+        phase = Inactive
+    }
+
     internal fun bind(
         enabled: Boolean,
         activeDistancePx: Float,

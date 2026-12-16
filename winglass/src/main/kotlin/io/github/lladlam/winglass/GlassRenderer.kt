@@ -31,8 +31,14 @@ private val controlContentGlassEffects = Array(DesktopGlassMaxLevels + 1) { coun
     lazy { RuntimeEffect.makeForShader(desktopOpticalShader(count, controlContent = true)) }
 }
 
-internal fun desktopOpticalShader(levels: Int, menu: Boolean = false, smoothed: Boolean = false, controlContent: Boolean = false): String =
+private val toolbarGlassEffects = Array(DesktopGlassMaxLevels + 1) { count ->
+    lazy { RuntimeEffect.makeForShader(desktopOpticalShader(count, toolbar = true)) }
+}
+
+internal fun desktopOpticalShader(levels: Int, menu: Boolean = false, smoothed: Boolean = false,
+    controlContent: Boolean = false, toolbar: Boolean = false): String =
     GlassUniforms + (when {
+        toolbar -> DesktopToolbarUnionShader
         menu && smoothed -> DesktopMenuGaussianFieldShader
         menu -> DesktopMenuField
         else -> DesktopNativeContour
@@ -57,6 +63,8 @@ internal fun DrawScope.drawGlass(
     menu: DesktopMenuGeometry? = null,
     menuGaussian: DesktopMenuGaussianCache? = null,
     controlContent: Shader? = null,
+    controlContentPadding: Float = 0f,
+    toolbar: DesktopToolbarUnion? = null,
 ): Boolean {
     val sameRoot = source.findRootCoordinates() === surface.findRootCoordinates()
     fun map(position: Offset): Offset = if (sameRoot) source.localPositionOf(surface, position)
@@ -86,6 +94,7 @@ internal fun DrawScope.drawGlass(
     } else emptyList()
     val effect = when {
         native == null -> glassEffect
+        toolbar != null -> toolbarGlassEffects[levels.size].value
         menu != null && menuGaussian != null -> smoothMenuGlassEffects[levels.size].value
         menu != null -> menuGlassEffects[levels.size].value
         controlContent != null -> controlContentGlassEffects[levels.size].value
@@ -93,16 +102,19 @@ internal fun DrawScope.drawGlass(
     }
     RuntimeShaderBuilder(effect).use { builder ->
         builder.child("backdrop", backdrop)
-        if (native != null && controlContent != null && menu == null) builder.child("controlContent", controlContent)
+        if (native != null && controlContent != null && menu == null && toolbar == null) {
+            builder.child("controlContent", controlContent)
+            builder.uniform("controlContentPadding", controlContentPadding)
+        }
         builder.uniform("origin", sampleOrigin.x, sampleOrigin.y)
         builder.uniform("axisX", axisX.x / zoom, axisX.y / zoom)
         builder.uniform("axisY", axisY.x / zoom, axisY.y / zoom)
         builder.uniform("extent", halfWidth, halfHeight)
         if (native != null && src != null) {
             val radii = cornerRadii ?: floatArrayOf(corner, corner, corner, corner)
-            if (menu == null) {
-                builder.uniform("cornerRadii", radii[0], radii[1], radii[2], radii[3])
-            } else {
+            if (toolbar != null) builder.bindToolbarUnion(toolbar)
+            else if (menu == null) builder.uniform("cornerRadii", radii[0], radii[1], radii[2], radii[3])
+            else {
                 builder.bindMenuGeometry(menu)
                 menuGaussian?.bind(builder)
             }
@@ -134,14 +146,14 @@ internal fun DrawScope.drawGlass(
             Paint().use { paint ->
                 paint.shader = shader
                 val inset = if (native != null && allowOuterStroke) 1.5.dp.toPx() else 0f
-                val bounds = menu?.paintBounds
+                val bounds = toolbar?.paintBounds ?: menu?.paintBounds
                 drawContext.canvas.skiaCanvas.drawRect(
                     if (bounds == null) Rect.makeLTRB(-inset, -inset, size.width + inset, size.height + inset)
                     else Rect.makeLTRB(bounds.left, bounds.top, bounds.right, bounds.bottom), paint)
             }
         }
     }
-    return native != null && controlContent != null && menu == null
+    return native != null && controlContent != null && menu == null && toolbar == null
 }
 
 private const val GlassUniforms = """

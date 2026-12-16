@@ -26,3 +26,38 @@ python tools/verify_parity.py windows-menu-open.png android-menu-open.png --heat
 ## Windows 原生 HDR
 
 在支持 HDR 的 Windows 桌面，记录协商后的交换链格式、色彩空间以及显示设备高级色彩是否有效，并实测 HDR→SDR 回退。用经过线性输出转换的场景验证 1.0 和 1.6 测试色块在合成后仍可区分。仅在中间纹理读回 1.6 不算通过。普通 Skiko 后端与光学中间层的区别见 [动态范围](OPTICS-HDR.zh-CN.md)。
+
+## 动效中间帧
+
+静态菜单夹具会等动画落定，不能充当动效录像。动效对照使用
+`tools/verify_motion_parity.py PLAN WINDOWS ANDROID`。为按下、拖动、放开、
+取消、反转分别锁定场景和输入标记。两端均保留输入事件与原始帧的单调时钟微秒值，
+不能用截图文件的修改时间、平均帧率或手填时间倒推出帧时间。先固定采样计划，再采集，
+不做最近帧替换、补帧或缩放。
+
+计划格式（按下后两个中间帧均应发生变化的例子）：
+
+```json
+{"schema":1,"event":"menu-anchor-press","checkpoints":[
+  {"offsetUs":-16667,"state":"before"},
+  {"offsetUs":16667,"state":"press-1","mustChange":true},
+  {"offsetUs":33333,"state":"press-2","mustChange":true}
+]}
+```
+
+每端分别记录 `{"schema":1,"event":"menu-anchor-press","eventUs":…,"frames":[{"png":"frame-000.png","capturedUs":…},…]}`。
+该 JSON 与原始 PNG、每帧同名 sidecar 放在同一目录。帧 sidecar 使用上文规定的 schema，
+其中 `state` 对应计划的检查点标签；帧须保持同一场景、主题、视口和平台。
+若时间戳取自调用区间的中点，必须保留每张帧的 `captureBeforeUs` 和 `captureAfterUs`，
+以及输入事件的 `eventInputRoundTripUs`。工具会按区间最差情况判定误差，不能拿不精确的
+命令往返中点冒充已精确同步的呈现时刻。
+默认每帧相对输入事件、以及两端彼此最多相差 2.5 ms；每帧逐通道容差为 1，
+不允许超差像素。要求变化的两个检查点如果只复制到同张定格图，也会失败。
+工具只核对已记录的检查点与像素，不能认证元数据，也不能替代未采样时段、
+完整操作/语义验收、真实 HDR 或高刷设备测试。合成单元测试和 `--allow-local`
+自检都不计入 Windows/Android 验收。
+
+本地验证：Linux 软件渲染的按钮夹具采到了两套深浅模式的按下、拖动、放开和回弹画面。
+默认同步容差下，捕获区间太宽，工具正确拒绝将其作为精确时序证据；
+放宽到 100 ms 后仅通过本地同轨自检。该宽容差不是设备验收标准，不代表
+帧率、视觉一致性或输入延迟达到预期。

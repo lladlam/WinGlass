@@ -31,7 +31,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -89,6 +91,8 @@ fun GlasmioMenu(
     val liquid = hasGlasmioOverlayHost() && backdrop.frame != null && appearance.liquidGlassEnabled &&
         !appearance.reduceTransparency && source != null && source.width > 0 && source.height > 0
     val isVisible = rememberUpdatedState(expanded && liquid)
+    val acceptsDrag = rememberUpdatedState(expanded)
+    val drag = remember { DesktopMenuDragSession { acceptsDrag.value } }
     val anchorPortal = remember {
         DesktopMenuAnchorPortal({ isVisible.value || morphing.value }, { morphing.value })
     }
@@ -98,13 +102,20 @@ fun GlasmioMenu(
     Box(modifier.onGloballyPositioned { bounds = it.boundsInWindow() }) {
         Box(Modifier.graphicsLayer {
             alpha = if (liquid && morphing.value) motion.frame.sourceOpacity else 1f
-        }) { CompositionLocalProvider(LocalMenuAnchorPortal provides anchorPortal) { anchor() } }
+        }) {
+            CompositionLocalProvider(
+                LocalMenuAnchorPortal provides anchorPortal,
+                LocalDesktopMenuDrag provides drag,
+            ) { anchor() }
+        }
         if (liquid) {
             DesktopLiquidMenu(expanded, { onExpandedChange(false) }, backdrop, source,
                 forceBelowAnchor, centerHorizontally, start, maxHeight, onClosed = onClosed, motion = motion, mounted = morphing,
-                anchorPortal = anchorPortal,
+                anchorPortal = anchorPortal, drag = drag,
             ) {
-                content(backdrop) { onExpandedChange(false) }
+                CompositionLocalProvider(LocalDesktopMenuDrag provides drag) {
+                    content(backdrop) { onExpandedChange(false) }
+                }
             }
         } else GlassPopup(
             expanded, { onExpandedChange(false) }, backdrop, menuAnchorState?.liveBounds,
@@ -112,8 +123,11 @@ fun GlasmioMenu(
             alignStart = start,
             onClosed = onClosed,
             maxHeight = maxHeight,
+            drag = drag,
         ) {
-            content(backdrop) { onExpandedChange(false) }
+            CompositionLocalProvider(LocalDesktopMenuDrag provides drag) {
+                content(backdrop) { onExpandedChange(false) }
+            }
         }
     }
     if (expanded && menuAnchorState != null) {
@@ -138,8 +152,13 @@ internal fun GlassPopup(
     maxWidth: Dp = 300.dp,
     maxHeight: Dp = 480.dp,
     sides: List<AnchoredSide> = emptyList(),
+    messageMotion: DesktopMessageContextTransition? = null,
+    drag: DesktopMenuDragSession? = LocalDesktopMenuDrag.current,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val acceptsDrag = rememberUpdatedState(visible && focusable)
+    val ownDrag = remember { DesktopMenuDragSession { acceptsDrag.value } }
+    val panelDrag = drag ?: ownDrag
     val state = remember { MutableTransitionState(false) }
     state.targetState = visible
     val transition = rememberTransition(state)
@@ -147,12 +166,23 @@ internal fun GlassPopup(
         if (it) 1f else 0f
     }
     val closed by rememberUpdatedState(onClosed)
-    val mounted = visible || state.currentState || !state.isIdle
+    val mounted = messageMotion?.mounted ?: (visible || state.currentState || !state.isIdle)
     if (!mounted) return
     DisposableEffect(Unit) { onDispose { closed?.invoke() } }
+    val panel = rememberMenuPanelFlex(panelDrag, visible && focusable) {
+        visible && focusable && progress >= MenuPanelReadyProgress
+    }
     val gap = with(LocalDensity.current) { 6.dp.roundToPx() }
-    val positioner = remember(anchor, preferredBelow, centerHorizontally, alignStart, gap, sides) {
-        GlasmioPopupPosition(anchor, preferredBelow, centerHorizontally, alignStart, gap, sides)
+    val positioner = remember(anchor, preferredBelow, centerHorizontally, alignStart, gap, sides, panel) {
+        val delegate = GlasmioPopupPosition(anchor, preferredBelow, centerHorizontally, alignStart, gap, sides)
+        object : PopupPositionProvider {
+            override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize,
+                layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
+                val pos = delegate.calculatePosition(anchorBounds, windowSize, layoutDirection, popupContentSize)
+                panel.opensAbove = pos.y + popupContentSize.height <= (anchor?.top ?: anchorBounds.top.toFloat())
+                return pos
+            }
+        }
     }
     val viewport = LocalWindowInfo.current.containerDpSize.height
     val usableHeight = if (viewport.value > 0f) minOf(maxHeight, (viewport - 16.dp).coerceAtLeast(48.dp))
@@ -163,19 +193,21 @@ internal fun GlassPopup(
         properties = PopupProperties(focusable = focusable),
     ) {
         GlassSurface(
-            Modifier.widthIn(min = minOf(maxWidth, 160.dp), max = maxWidth).graphicsLayer {
-                val open = progress.coerceIn(0f, 1f)
+            Modifier.widthIn(min = minOf(maxWidth, 160.dp), max = maxWidth)
+                .onGloballyPositioned {
+                    panel.bounds = Rect(it.localToScreen(Offset.Zero), Size(it.size.width.toFloat(), it.size.height.toFloat()))
+                }.desktopMenuPanelGesture(panelDrag, panel).graphicsLayer {
+                val open = (messageMotion?.channel(MessageContextMotion.Channel.Pill) ?: progress).coerceIn(0f, 1f)
                 alpha = open
-                scaleX = .86f + .14f * open
-                scaleY = scaleX
-                transformOrigin = TransformOrigin(if (alignStart) 0f else 1f, 0f)
+                panel.applyTo(this, open, .86f + .14f * open, if (alignStart) 0f else 1f)
             },
             backdrop, NavigationGlassMaterial.RegularMedium, cornerRadius = 24.dp,
         ) {
             Column(
                 Modifier.heightIn(max = usableHeight).verticalScroll(rememberScrollState()).padding(6.dp),
-                content = content,
-            )
+            ) {
+                CompositionLocalProvider(LocalDesktopMenuDrag provides panelDrag, LocalDesktopMenuPanel provides panel) { content() }
+            }
         }
     }
 }
@@ -236,7 +268,8 @@ fun GlasmioMenuItem(
     val colors = LocalGlassColors.current
     val color = (if (destructive) colors.destructive else colors.content).copy(alpha = if (enabled) 1f else .42f)
     Row(
-        modifier.fillMaxWidth().heightIn(min = 38.dp).clickable(enabled, role = Role.Button, onClick = onClick)
+        modifier.fillMaxWidth().heightIn(min = 38.dp).desktopMenuDragTarget(enabled, onClick)
+            .clickable(enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,

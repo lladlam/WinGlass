@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -51,6 +53,7 @@ import kotlin.math.roundToInt
 private class MenuPlacement {
     var coordinates: LayoutCoordinates? = null
     var origin by mutableStateOf(Offset.Zero)
+    var screenOffset by mutableStateOf(Offset.Zero)
     var target by mutableStateOf<Rect?>(null)
 }
 
@@ -71,6 +74,7 @@ internal fun DesktopLiquidMenu(
     motion: LiquidMenuMorphMotion,
     mounted: MutableState<Boolean>,
     anchorPortal: DesktopMenuAnchorPortal? = null,
+    drag: DesktopMenuDragSession? = LocalDesktopMenuDrag.current,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val placement = remember { MenuPlacement() }
@@ -93,6 +97,16 @@ internal fun DesktopLiquidMenu(
     }
     val target = placement.target
     val density = androidx.compose.ui.platform.LocalDensity.current
+    val panel = rememberMenuPanelFlex(drag, visible) {
+        visible && mounted.value && motion.frame.contentProgress >= MenuPanelReadyProgress
+    }
+    SideEffect {
+        panel.bounds = target?.translate(placement.screenOffset) ?: Rect.Zero
+        panel.opensAbove = target?.let { it.bottom <= anchor.top } == true
+    }
+    fun elasticFrame() = motion.frame.let {
+        elasticMenuFrame(it, panel.transform(it.contentProgress.coerceIn(0f, 1f)), panel.pivot.pivotFractionY)
+    }
     val corner = with(density) { 24.dp.toPx() }
     LaunchedEffect(visible, target != null, density) {
         val firstTarget = placement.target
@@ -123,10 +137,11 @@ internal fun DesktopLiquidMenu(
                 .onGloballyPositioned {
                     placement.coordinates = it
                     placement.origin = it.positionInWindow()
+                    placement.screenOffset = it.localToScreen(Offset.Zero) - placement.origin
                 }
                 .drawWithContent {
                     if (mounted.value) {
-                        val m = motion.frame
+                        val m = elasticFrame()
                         val g = DesktopMenuGeometry(m, placement.origin)
                         drawDesktopMenuShadow(g)
                         val coord = placement.coordinates
@@ -159,10 +174,10 @@ internal fun DesktopLiquidMenu(
                 },
             content = {
                 Column(
-                    Modifier.graphicsLayer {
+                    Modifier.desktopMenuPanelGesture(drag, panel).graphicsLayer {
                         val targetBounds = placement.target
                         if (targetBounds != null && mounted.value) {
-                            val m = motion.frame
+                            val m = elasticFrame()
                             val transform = desktopMenuContentTransform(targetBounds, m.bounds, m.contentZoom)
                             transformOrigin = TransformOrigin(0f, 0f)
                             translationX = transform.topLeft.x - targetBounds.left
@@ -173,14 +188,14 @@ internal fun DesktopLiquidMenu(
                     }.drawWithContent {
                         val body = placement.target
                         if (mounted.value && body != null) {
-                            val m = motion.frame
+                            val m = elasticFrame()
                             val g = DesktopMenuGeometry(m, placement.origin)
                             val transform = desktopMenuContentTransform(body, m.bounds, m.contentZoom)
                             portal.draw(this, g, transform.copy(topLeft = transform.topLeft - placement.origin),
                                 m.contentProgress, gaussian = gaussian.update(g))
                         }
                     }.blockOutsideTap().verticalScroll(rememberScrollState()).padding(6.dp),
-                    content = content,
+                    content = { CompositionLocalProvider(LocalDesktopMenuPanel provides panel) { content() } },
                 )
             },
         ) { children, constraints ->

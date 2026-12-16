@@ -228,6 +228,7 @@ half4 opticalColor(float2 p, float sd, float2 normal) {
 // Preserve the shader's page-only branch for controls with no captured foreground.
 internal fun desktopControlOptics(portal: Boolean): String = (if (portal) NativeControlDisplacementFunctions + """
 uniform shader controlContent;
+uniform float controlContentPadding;
 half4 composeDesktopControlPortal(float2 p, float3 field, half4 page) {
     float h = max(2.0 * extent.y, .00001);
     float progress = clamp(controlProfile.y, 0.0, 1.0);
@@ -237,7 +238,7 @@ half4 composeDesktopControlPortal(float2 p, float3 field, half4 page) {
     float3 contentField = glassBoundaryField(q);
     float4 portal = nativeControlDisplacementMapForRaster(float4(contentField, 1.0), 11.2 * edgeWidth,
         1.0, 0.0, 0.0, float2(1.0, 0.0), 1.0);
-    half4 content = controlContent.eval(q + portal.rg * (-17.5 * edgeWidth * progress));
+    half4 content = controlContent.eval(q + portal.rg * (-17.5 * edgeWidth * progress) + float2(controlContentPadding));
     content *= half(mix(1.0, wrapper.b * portal.b, progress));
     half4 body = half4(tint.rgb * tint.a, tint.a) + page * (1.0 - tint.a);
     return content + body * (1.0 - content.a);

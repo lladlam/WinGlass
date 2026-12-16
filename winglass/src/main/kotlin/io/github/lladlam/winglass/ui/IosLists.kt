@@ -21,6 +21,7 @@ import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
@@ -32,17 +33,28 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.addOutline
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
@@ -53,9 +65,20 @@ import io.github.lladlam.winglass.core.segmentedControlBackground
 import io.github.lladlam.winglass.core.swipeBackExcluded
 import io.github.lladlam.winglass.geometry.ContinuousRoundedRectangle
 import io.github.lladlam.winglass.icons.SfIcon
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
-private val GroupedListShape = ContinuousRoundedRectangle(26.dp)
+private val GroupedListRadius = 26.dp
+private val GroupedListShape = ContinuousRoundedRectangle(GroupedListRadius)
+private val LocalGroupedListCoordinates = staticCompositionLocalOf<androidx.compose.runtime.State<LayoutCoordinates?>?> { null }
+
+internal fun groupedListSeparatorVisible(rowTopInGroupPx: Float?): Boolean =
+    rowTopInGroupPx == null || abs(rowTopInGroupPx) >= 0.5f
+
+private fun rowTopInGroup(owner: LayoutCoordinates?, row: LayoutCoordinates?): Float? =
+    if (owner != null && row != null && owner.isAttached && row.isAttached &&
+        owner.findRootCoordinates() === row.findRootCoordinates()
+    ) owner.localPositionOf(row, Offset.Zero).y else null
 internal val LocalOptionTrailing = staticCompositionLocalOf { false }
 internal val LocalOptionRowContentAlpha = staticCompositionLocalOf { 1f }
 
@@ -75,7 +98,7 @@ fun GlasmioOptionRow(
     val colors = LocalGlassColors.current
     Row(
         modifier.fillMaxWidth()
-            .glasmioGroupedListSeparator(colors.separator, showTopSeparator, 20.dp)
+            .glasmioGroupedListSeparator(LocalDesktopSheetMaterial.current?.separator ?: colors.separator, showTopSeparator, 20.dp)
             .then(bodySizing).padding(horizontal = 20.dp, vertical = bodyVerticalPadding),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -94,21 +117,42 @@ fun GlasmioOptionRow(
 
 fun Modifier.glasmioGroupedListClip(): Modifier = clip(GroupedListShape)
 
+/** Draws an inset rule, suppressing it only at the actual top of a framed list. */
+@Composable
 fun Modifier.glasmioGroupedListSeparator(
     color: Color,
     visible: Boolean = true,
     horizontalInset: Dp = 0.dp,
 ): Modifier {
     if (!visible) return this
-    return drawBehind {
-        val inset = horizontalInset.toPx().coerceIn(0f, size.width / 2f)
-        drawLine(color, Offset(inset, 0.5f), Offset(size.width - inset, 0.5f), strokeWidth = 1f)
+    val group = LocalGroupedListCoordinates.current
+    var row by remember(group) { mutableStateOf<LayoutCoordinates?>(null) }
+    var atTopEdge by remember(group) { mutableStateOf<Boolean?>(null) }
+    val position = if (group != null) Modifier.onGloballyPositioned {
+        row = it
+        atTopEdge = rowTopInGroup(group.value, it)?.let { y -> !groupedListSeparatorVisible(y) }
+    } else Modifier
+    return this.then(position).drawBehind {
+        val topEdge = atTopEdge ?: !groupedListSeparatorVisible(rowTopInGroup(group?.value, row))
+        if (!topEdge) {
+            val inset = horizontalInset.toPx().coerceIn(0f, size.width / 2f)
+            val stroke = 1.dp.toPx()
+            drawLine(color, Offset(inset, stroke / 2f), Offset(size.width - inset, stroke / 2f), strokeWidth = stroke)
+        }
     }
 }
 
 @Composable
-fun Modifier.glasmioGroupedListBackground(shape: Shape = GroupedListShape): Modifier =
-    background(LocalGlassColors.current.elevatedBackground, shape)
+fun Modifier.glasmioGroupedListBackground(shape: Shape = GroupedListShape): Modifier {
+    val row = if (shape is GroupedListSlice) drawWithContent {
+        clipRect { this@drawWithContent.drawContent() }
+    } else this
+    // Keep the virtual slice's translated group path; do not recompute corners on every row.
+    val clipped = row.clip(shape)
+    val sheet = LocalDesktopSheetMaterial.current
+    return if (sheet != null) clipped.desktopSheetCell(sheet)
+        else clipped.background(LocalGlassColors.current.elevatedBackground)
+}
 
 @Composable
 fun Modifier.glasmioGroupedListRowBackground(): Modifier = glasmioGroupedListBackground(RectangleShape)
@@ -118,11 +162,41 @@ fun Modifier.glasmioGroupedListRowBackground(first: Boolean, last: Boolean): Mod
     glasmioGroupedListBackground(
         when {
             first && last -> GroupedListShape
-            first -> ContinuousRoundedRectangle(topStart = 26.dp, topEnd = 26.dp, bottomStart = 0.dp, bottomEnd = 0.dp)
-            last -> ContinuousRoundedRectangle(topStart = 0.dp, topEnd = 0.dp, bottomStart = 26.dp, bottomEnd = 26.dp)
+            first -> FirstRegularGroupRow
+            last -> LastRegularGroupRow
             else -> RectangleShape
         },
     )
+
+/** A virtual row's visible slice of the full outline, including compact/variable-height rows. */
+@Composable
+fun Modifier.glasmioGroupedListRowBackground(groupHeight: Dp, rowTop: Dp): Modifier {
+    require(groupHeight.value.isFinite() && rowTop.value.isFinite() && rowTop >= 0.dp && rowTop <= groupHeight)
+    return glasmioGroupedListBackground(remember(groupHeight, rowTop) { GroupedListSlice(groupHeight, rowTop) })
+}
+
+private val FirstRegularGroupRow = GroupedListSlice(height = null, top = 0.dp)
+private val LastRegularGroupRow = GroupedListSlice(height = null, top = null)
+
+private class GroupedListSlice(private val height: Dp?, private val top: Dp?) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline = with(density) {
+        val groupHeight = height?.roundToPx()?.toFloat() ?: maxOf(
+            (GroupedListRadius * 4).toPx(), size.height + 52.dp.toPx(),
+        )
+        val rowTop = top?.roundToPx()?.toFloat() ?: (groupHeight - size.height)
+        if (size.width <= 0f || size.height <= 0f || rowTop >= groupHeight) return@with Outline.Rectangle(Rect.Zero)
+        val cornerExtent = GroupedListRadius.toPx() * 2f
+        if (rowTop >= cornerExtent && groupHeight - rowTop - size.height >= cornerExtent) {
+            return@with Outline.Rectangle(Rect(0f, 0f, size.width, size.height))
+        }
+        val outline = GroupedListShape.createOutline(Size(size.width, groupHeight), layoutDirection, density)
+        if (rowTop == 0f && size.height == groupHeight) return@with outline
+        Outline.Generic(Path().apply {
+            addOutline(outline)
+            translate(Offset(0f, -rowTop))
+        })
+    }
+}
 
 @Composable
 fun GlasmioGroupedList(
@@ -130,12 +204,16 @@ fun GlasmioGroupedList(
     framed: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Column(
-        modifier.fillMaxWidth().then(
-            if (framed) Modifier.glasmioGroupedListClip().glasmioGroupedListBackground() else Modifier,
-        ),
-        content = content,
-    )
+    val group = remember { mutableStateOf<LayoutCoordinates?>(null) }
+    CompositionLocalProvider(LocalGroupedListCoordinates provides if (framed) group else null) {
+        Column(
+            modifier.fillMaxWidth().then(
+                if (framed) Modifier.onGloballyPositioned { group.value = it }
+                    .glasmioGroupedListClip().glasmioGroupedListBackground() else Modifier,
+            ),
+            content = content,
+        )
+    }
 }
 
 @Composable
@@ -149,11 +227,9 @@ fun GlasmioListRowText(
 ) {
     val colors = LocalGlassColors.current
     val resolved = if (color != Color.Unspecified) color else if (secondary) colors.secondaryContent else colors.content
-    Text(
-        text, modifier, color = resolved, textAlign = textAlign, maxLines = maxLines,
-        overflow = TextOverflow.Ellipsis,
-        style = if (secondary) IosTypography.subheadline else IosTypography.body,
-    )
+    val style = if (secondary) IosTypography.subheadline else IosTypography.body
+    val carrier = if (LocalDesktopSheetMaterial.current != null) color else resolved
+    DesktopSheetLabel(text, modifier, style, secondary, maxLines, TextOverflow.Ellipsis, textAlign, carrier)
 }
 
 @Composable
@@ -169,9 +245,17 @@ fun GlasmioListRow(
     showTopSeparator: Boolean = true,
     enabled: Boolean = true,
 ) = GlasmioListRow(
-    titleContent = { Text(title) },
+    titleContent = {
+        if (LocalDesktopSheetMaterial.current == null) Text(title)
+        else GlasmioListRowText(title, color = if (enabled) Color.Unspecified else LocalContentColor.current)
+    },
     modifier = modifier,
-    subtitleContent = subtitle?.let { { Text(it) } },
+    subtitleContent = subtitle?.let { subtitleText ->
+        {
+            if (LocalDesktopSheetMaterial.current == null) Text(subtitleText)
+            else GlasmioListRowText(subtitleText, secondary = true)
+        }
+    },
     detail = detail, systemName = systemName, leading = leading, onClick = onClick, trailing = trailing,
     showTopSeparator = showTopSeparator, enabled = enabled,
 )
@@ -230,11 +314,11 @@ fun GlasmioListRow(
 
 @Composable
 fun GlasmioCardTitle(title: String, modifier: Modifier = Modifier) {
-    Text(
-        title, modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 8.dp, bottom = 6.dp),
-        style = IosTypography.body.copy(fontWeight = FontWeight(590)),
-        color = LocalGlassColors.current.secondaryContent,
-    )
+    val sheet = LocalDesktopSheetMaterial.current
+    DesktopSheetLabel(title, modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 8.dp, bottom = 6.dp),
+        IosTypography.body.copy(fontWeight = FontWeight(590)), true, 1, TextOverflow.Ellipsis, null,
+        if (sheet == null) LocalGlassColors.current.secondaryContent else Color.Unspecified)
+
 }
 
 @Composable
@@ -242,10 +326,10 @@ fun GlasmioSectionTitle(title: String, modifier: Modifier = Modifier) = GlasmioC
 
 @Composable
 fun GlasmioGroupedTableFooter(text: String, modifier: Modifier = Modifier) {
-    Text(
-        text, modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 8.dp),
-        style = IosTypography.footnote, color = LocalGlassColors.current.secondaryContent,
-    )
+    val sheet = LocalDesktopSheetMaterial.current
+    DesktopSheetLabel(text, modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 8.dp),
+        IosTypography.footnote, true, Int.MAX_VALUE, TextOverflow.Clip, null,
+        if (sheet == null) LocalGlassColors.current.secondaryContent else Color.Unspecified)
 }
 
 @Composable

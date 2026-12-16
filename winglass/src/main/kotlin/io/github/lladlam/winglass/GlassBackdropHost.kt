@@ -10,7 +10,6 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.asComposeCanvas
-import androidx.compose.ui.graphics.skiaCanvas
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import io.github.lladlam.winglass.glass.LocalBlurBackdrop
@@ -62,7 +61,7 @@ internal class BackdropFrame(
 internal val LocalBackdropFrame = staticCompositionLocalOf<BackdropFrame?> { null }
 
 /**
- * Records application content once per draw so the overlay's glass can sample it.
+ * Captures application content so the overlay's glass can sample it.
  * Use an opaque background in [sampledContent]. Place glass only in [overlayContent].
  * The source and overlay must be in the same window and draw pass.
  */
@@ -94,16 +93,17 @@ fun GlassBackdropHost(
                             drawContext.canvas = canvas
                         }
                         buffer.makeImageSnapshot().use { image ->
-                            canvas.skiaCanvas.drawImage(image, 0f, 0f)
                             frame.shader = image.makeShader(
                                 FilterTileMode.CLAMP,
                                 FilterTileMode.CLAMP,
                                 SamplingMode.LINEAR,
                             )
                         }
-                    } else {
-                        drawContent()
                     }
+                    // The snapshot is the optical input only. Drawing sampled content into
+                    // the Compose scene keeps retained child layers (e.g. scroll and text)
+                    // visible and connected to the scene's own invalidation machinery.
+                    drawContent()
                 },
             propagateMinConstraints = true,
         ) {

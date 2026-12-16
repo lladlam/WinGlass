@@ -1,9 +1,27 @@
 package io.github.lladlam.winglass.scaffold
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import io.github.lladlam.winglass.ui.GlasmioIconButton
+import io.github.lladlam.winglass.ui.GlasmioMenu
+import io.github.lladlam.winglass.ui.GlasmioMenuItem
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -110,7 +128,7 @@ data class GlasmioHeaderAction(
 )
 
 val LocalGlasmioSidebarInsets = staticCompositionLocalOf { WindowInsets(0, 0, 0, 0) }
-private val LocalHeaderResolver = staticCompositionLocalOf<((Any) -> GlasmioHeaderSpec)? > { null }
+private val LocalHeaderResolver = staticCompositionLocalOf<(@Composable (Any) -> GlasmioHeaderSpec)?> { null }
 
 @Composable
 fun GlasmioPageTitle(entryKey: Any, modifier: Modifier = Modifier) {
@@ -121,53 +139,42 @@ fun GlasmioPageTitle(entryKey: Any, modifier: Modifier = Modifier) {
 @Composable
 fun GlasmioNavigationScaffold(
     motion: GlasmioHeaderMotion,
-    header: (Any) -> GlasmioHeaderSpec,
+    header: @Composable (Any) -> GlasmioHeaderSpec,
     modifier: Modifier = Modifier,
     bottomBar: @Composable BoxScope.() -> Unit = {},
-    content: @Composable BoxScope.() -> Unit,
+    topBar: (@Composable (availableWidth: Dp) -> Unit)? = null,
+    topBarPreferredWidth: Dp? = null,
+    content: @Composable BoxScope.(PaddingValues) -> Unit,
 ) {
-    val frame by motion.frame
-    val key = when (frame.phase) {
-        GlasmioNavigationPhase.Tracking, GlasmioNavigationPhase.Canceling -> frame.fromEntryKey
-        else -> frame.toEntryKey
-    }
-    val spec = header(key)
     val parentColors = LocalGlassColors.current
-    val collapsed = (spec.scrollState?.collapseProgress?.invoke() ?: 1f).coerceIn(0f, 1f)
+    val headerInsets = WindowInsets.glasmioPageHeaderInsets
+    val headerTop = headerInsets.asPaddingValues().calculateTopPadding()
+    val padding = remember(headerTop) { PaddingValues(start = 16.dp, top = headerTop + 72.dp, end = 16.dp) }
     GlasmioBackdropHost(
         modifier.fillMaxSize().windowInsetsPadding(LocalGlasmioSidebarInsets.current),
         sampledContent = {
             Box(Modifier.fillMaxSize().background(parentColors.groupedBackground)) {
-                CompositionLocalProvider(LocalHeaderResolver provides header) { content() }
+                CompositionLocalProvider(LocalHeaderResolver provides header) { content(padding) }
             }
         },
         overlayContent = {
-            CompositionLocalProvider(LocalGlassColors provides (spec.colors ?: parentColors)) {
-                GlassSurface(
-                    Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
-                    cornerRadius = 24.dp,
-                ) {
-                    Row(
-                        Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        HeaderGroups(spec.leading)
-                        AnimatedContent(
-                            key, modifier = Modifier.weight(1f),
-                            transitionSpec = { fadeIn() togetherWith fadeOut() },
-                        ) { entry ->
-                            val value = header(entry)
-                            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-                                val large = value.style == GlasmioTopBarStyle.LargeTitle && collapsed < .5f
-                                Text(value.title, style = if (large) IosTypography.title2 else IosTypography.headline,
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                value.subtitle?.let { Text(it, style = IosTypography.caption, maxLines = 1) }
-                            }
-                        }
-                        HeaderGroups(spec.trailing)
-                    }
+            val frame by motion.frame
+            val source = key(frame.fromEntryKey) { header(frame.fromEntryKey) }
+            val target = if (frame.toEntryKey == frame.fromEntryKey) source else key(frame.toEntryKey) { header(frame.toEntryKey) }
+            val progress = rememberHeaderProgress(frame)
+            val sourceInteractive = frame.phase == GlasmioNavigationPhase.Tracking || frame.phase == GlasmioNavigationPhase.Canceling
+            val owner = if (sourceInteractive) source else target
+            val colors = owner.colors ?: parentColors
+            CompositionLocalProvider(LocalGlassColors provides colors) {
+                val edge = (owner.scrollState?.scrollEdgeProgress?.invoke() ?: 0f).coerceIn(0f, 1f)
+                if (edge > 0f) {
+                    Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(headerTop + 76.dp)
+                        .background(Brush.verticalGradient(listOf(colors.groupedBackground.copy(alpha = edge * .8f), Color.Transparent))))
                 }
+                HeaderLayout(
+                    source, target, progress, sourceInteractive, topBar, topBarPreferredWidth,
+                    Modifier.align(Alignment.TopCenter).padding(top = headerTop + 6.dp).fillMaxWidth(),
+                )
             }
             bottomBar()
         },
@@ -175,10 +182,153 @@ fun GlasmioNavigationScaffold(
 }
 
 @Composable
-private fun HeaderGroups(groups: List<GlasmioHeaderGroup>) {
+private fun rememberHeaderProgress(frame: GlasmioNavigationFrame): Float {
+    val motion = remember(frame.transitionId) {
+        Animatable(if (frame.phase == GlasmioNavigationPhase.Idle || frame.fromEntryKey == frame.toEntryKey) 1f
+            else frame.gestureProgress.coerceIn(0f, 1f))
+    }
+    LaunchedEffect(frame.phase, if (frame.phase == GlasmioNavigationPhase.Tracking) frame.gestureProgress else Unit) {
+        val spring = spring<Float>(dampingRatio = .78f, stiffness = 228f)
+        when (frame.phase) {
+            GlasmioNavigationPhase.Idle -> motion.snapTo(1f)
+            GlasmioNavigationPhase.Tracking -> motion.snapTo(frame.gestureProgress.coerceIn(0f, 1f))
+            GlasmioNavigationPhase.Settling -> motion.animateTo(1f, spring, frame.gestureVelocity)
+            GlasmioNavigationPhase.Canceling -> motion.animateTo(0f, spring, frame.gestureVelocity)
+        }
+    }
+    return when (frame.phase) {
+        GlasmioNavigationPhase.Idle -> 1f
+        GlasmioNavigationPhase.Tracking -> frame.gestureProgress.coerceIn(0f, 1f)
+        else -> motion.value.coerceIn(0f, 1f)
+    }
+}
+
+internal data class HeaderCenterPlacement(val start: Float, val width: Float)
+
+/** Leave space for the larger endpoint on each side, but only displace the center when necessary. */
+internal fun headerCenterPlacement(viewport: Float, leading: Float, trailing: Float, preferred: Float?): HeaderCenterPlacement {
+    val available = (viewport - leading - trailing).coerceAtLeast(0f)
+    val symmetric = (viewport - 2 * maxOf(leading, trailing)).coerceAtLeast(0f)
+    val width = (preferred ?: symmetric).coerceIn(0f, available)
+    val start = ((viewport - width) / 2f).coerceIn(leading, (viewport - trailing - width).coerceAtLeast(leading))
+    return HeaderCenterPlacement(start, width)
+}
+
+@Composable
+private fun HeaderLayout(
+    source: GlasmioHeaderSpec,
+    target: GlasmioHeaderSpec,
+    progress: Float,
+    sourceInteractive: Boolean,
+    topBar: (@Composable (Dp) -> Unit)?,
+    preferred: Dp?,
+    modifier: Modifier,
+) {
+    val density = LocalDensity.current
+    var leadingWidth by remember { mutableIntStateOf(0) }
+    var trailingWidth by remember { mutableIntStateOf(0) }
+    val owner = if (sourceInteractive) source else target
+    BoxWithConstraints(modifier.heightIn(min = 56.dp).padding(horizontal = 12.dp)) {
+        val viewport = maxWidth.value
+        val measuredStart = with(density) { leadingWidth.toDp() }.value
+        val measuredEnd = with(density) { trailingWidth.toDp() }.value
+        val naturalStart = maxOf(naturalHeaderSide(source.leading), naturalHeaderSide(target.leading), measuredStart)
+        val naturalEnd = maxOf(naturalHeaderSide(source.trailing), naturalHeaderSide(target.trailing), measuredEnd)
+        val minCenter = if (topBar != null) (preferred?.value ?: 80f) else 70f
+        val fold = naturalStart + naturalEnd + minCenter > viewport
+        val foldStart = fold && naturalStart > 46f
+        val foldEnd = fold && naturalEnd > 46f
+        val left = if (foldStart) 50f else naturalStart
+        val right = if (foldEnd) 50f else naturalEnd
+        val placement = headerCenterPlacement(viewport, left, right, preferred?.value)
+        val animatedWidth = animateDpAsState(placement.width.dp, spring(dampingRatio = .75f, stiffness = 228f), label = "HeaderCenterWidth")
+        val animatedStart = animateDpAsState(placement.start.dp, spring(dampingRatio = .75f, stiffness = 228f), label = "HeaderCenterStart")
+        Box(
+            Modifier.align(Alignment.CenterStart).offset { IntOffset(animatedStart.value.roundToPx(), 0) }
+                .width(animatedWidth.value.coerceIn(0.dp, maxWidth)),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (topBar != null) {
+                if (placement.width >= 44f) topBar(animatedWidth.value)
+            } else if (source.title == target.title && source.subtitle == target.subtitle && source.style == target.style) {
+                HeaderTitle(owner, 1f, 0f, true)
+            } else {
+                HeaderTitle(source, 1f - progress, -12f * progress, sourceInteractive)
+                HeaderTitle(target, progress, 12f * (1f - progress), !sourceInteractive)
+            }
+        }
+        Box(Modifier.align(Alignment.CenterStart).onSizeChanged { leadingWidth = it.width }) {
+            if (foldStart) HeaderOverflow(owner.leading)
+            else HeaderEndpointGroups(source.leading, target.leading, progress, sourceInteractive)
+        }
+        Box(Modifier.align(Alignment.CenterEnd).onSizeChanged { trailingWidth = it.width }) {
+            if (foldEnd) HeaderOverflow(owner.trailing)
+            else HeaderEndpointGroups(source.trailing, target.trailing, progress, sourceInteractive)
+        }
+    }
+}
+
+private fun naturalHeaderSide(groups: List<GlasmioHeaderGroup>): Float =
+    groups.sumOf { group ->
+        if (group.search?.configuration?.value?.active == true) 245
+        else group.actions.size * 40 + (if (group.style == GlasmioToolbarActionStyle.Separated) (group.actions.size - 1).coerceAtLeast(0) * 5 else 0)
+    }.toFloat().let { if (it > 0f) it + 6f else 0f }
+
+@Composable private fun HeaderTitle(spec: GlasmioHeaderSpec, opacity: Float, displacement: Float, interactive: Boolean) {
+    val collapsed = (spec.scrollState?.collapseProgress?.invoke() ?: 1f).coerceIn(0f, 1f)
+    Column(
+        Modifier.fillMaxWidth().graphicsLayer { alpha = opacity; translationX = displacement.dp.toPx() }
+            .then(if (interactive) Modifier else Modifier.clearAndSetSemantics { hideFromAccessibility() }),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(spec.title, style = if (spec.style == GlasmioTopBarStyle.LargeTitle && collapsed < .5f) IosTypography.title2 else IosTypography.headline,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        spec.subtitle?.let { Text(it, style = IosTypography.caption, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+    }
+}
+
+@Composable private fun HeaderEndpointGroups(
+    source: List<GlasmioHeaderGroup>, target: List<GlasmioHeaderGroup>, progress: Float, sourceInteractive: Boolean,
+) {
+    val sameEndpoints = source.map { it.key to it.actions.map { action -> action.key to action.visualKey } } ==
+        target.map { it.key to it.actions.map { action -> action.key to action.visualKey } }
+    if (sameEndpoints) {
+        HeaderGroups(if (sourceInteractive) source else target)
+    } else {
+        if (progress < 1f || sourceInteractive) Row(Modifier.graphicsLayer { alpha = 1f - progress }
+            .then(if (sourceInteractive) Modifier else Modifier.clearAndSetSemantics { hideFromAccessibility() })) {
+            HeaderGroups(source, sourceInteractive)
+        }
+        if (progress > 0f || !sourceInteractive) Row(Modifier.graphicsLayer { alpha = progress }
+            .then(if (!sourceInteractive) Modifier else Modifier.clearAndSetSemantics { hideFromAccessibility() })) {
+            HeaderGroups(target, !sourceInteractive)
+        }
+    }
+}
+
+@Composable private fun HeaderOverflow(groups: List<GlasmioHeaderGroup>) {
+    val actions = groups.flatMap { it.actions }
+    var open by remember(groups.map { it.key }) { mutableStateOf(false) }
+    if (actions.isNotEmpty()) {
+        GlasmioMenu(
+            expanded = open, onExpandedChange = { open = it }, itemCount = actions.size,
+            anchor = { GlasmioIconButton("ellipsis", "More actions", { open = true }) },
+        ) { backdrop, close ->
+            actions.forEach { action ->
+                GlasmioMenuItem(action.contentDescription, {
+                    close()
+                    action.onClick()
+                }, systemName = action.overflowSystemName, backdrop = backdrop, enabled = action.enabled)
+            }
+        }
+    }
+}
+
+@Composable
+private fun HeaderGroups(groups: List<GlasmioHeaderGroup>, interactive: Boolean = true) {
     groups.forEach { group ->
         val search = group.search
-        if (search != null && search.configuration.value.active) {
+        if (search != null && search.configuration.value.active && interactive) {
             val config = search.configuration.value
             GlasmioSearchBar(
                 search.query, search::updateQuery, active = true, onActiveChange = {},
@@ -195,7 +345,7 @@ private fun HeaderGroups(groups: List<GlasmioHeaderGroup>) {
                         Box(
                             target.size(40.dp).semantics { contentDescription = action.contentDescription }
                                 .combinedClickable(
-                                    enabled = action.enabled, role = Role.Button,
+                                    enabled = interactive && action.enabled, role = Role.Button,
                                     onClick = action.onClick, onLongClick = longClick,
                                 ),
                             contentAlignment = Alignment.Center,

@@ -1,5 +1,12 @@
 package io.github.lladlam.winglass.ui
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
@@ -22,10 +29,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -37,9 +49,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
@@ -47,6 +62,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import io.github.lladlam.winglass.LocalGlassAppearance
 import io.github.lladlam.winglass.core.IosTypography
 import io.github.lladlam.winglass.core.LocalGlassColors
 import io.github.lladlam.winglass.core.glasmioString
@@ -75,11 +91,29 @@ fun GlasmioSheetSurface(
     glassFraction: Float = 1f,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    val fill = LocalGlassColors.current.elevatedBackground
-    GlassSurface(
-        modifier, backdrop, NavigationGlassMaterial.RegularLarge, cornerRadius = 34.dp, shape = shape,
-        tint = fill.copy(alpha = 1f - .51f * glassFraction.coerceIn(0f, 1f)), content = content,
-    )
+    val fraction = if (LocalGlassAppearance.current.reduceTransparency) 0f
+        else glassFraction.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
+    val dark = LocalGlassColors.current.isDark
+    val fill = desktopSheetPlateColor(dark, fraction)
+    val fractionState = rememberUpdatedState(fraction)
+    val plate = rememberGraphicsLayer()
+    val sheetMaterial = remember(dark, plate) { DesktopSheetMaterial(dark, fractionState, plate) }
+    Box(modifier.clip(shape)) {
+        // Only the background gets recorded. No rows or glyphs feed back into their own optical source.
+        val backdropModifier = Modifier.matchParentSize().onGloballyPositioned { sheetMaterial.coordinates = it }
+        if (fraction > 0f) {
+            Box(backdropModifier.drawWithContent {
+                plate.record { this@drawWithContent.drawContent() }
+                drawLayer(plate)
+            }) {
+                GlassSurface(Modifier.matchParentSize(), backdrop, NavigationGlassMaterial.RegularLarge,
+                    cornerRadius = 34.dp, shape = shape, tint = fill) {}
+            }
+        } else {
+            Box(backdropModifier.background(fill))
+        }
+        CompositionLocalProvider(LocalDesktopSheetMaterial provides sheetMaterial) { content() }
+    }
 }
 
 @Composable
@@ -99,6 +133,9 @@ fun GlasmioBottomSheet(
     topBar: (@Composable () -> Unit)? = null,
     contentBackground: (@Composable BoxScope.() -> Unit)? = null,
     edgeAttachedInCompactHeight: Boolean = false,
+    prefersScrollingExpandsWhenScrolledToEdge: Boolean = true,
+    topBarBlurProgress: Float = 0f,
+    windowOverlay: (@Composable BoxScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val dismiss by rememberUpdatedState(onDismissRequest)
@@ -109,6 +146,7 @@ fun GlasmioBottomSheet(
         }
     }
     if (!visible && sheetState.currentValue == GlasmioSheetValue.Hidden) return
+    val dark = LocalGlassColors.current.isDark
     val density = LocalDensity.current
     val direction = LocalLayoutDirection.current
     val insets = contentWindowInsets()
@@ -117,7 +155,7 @@ fun GlasmioBottomSheet(
         pane = title,
         dismissOnEscape = dismissOnBackPress,
         dismissOnOutsideClick = dismissOnClickOutside,
-        dim = Color.Black.copy(alpha = .22f * sheetState.presentationProgress.coerceIn(0f, 1f)),
+        dim = Color.Black.copy(alpha = (if (dark) .48f else .20f) * sheetState.presentationProgress.coerceIn(0f, 1f)),
     ) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             if (constraints.maxWidth <= 0 || constraints.maxHeight <= 0) return@BoxWithConstraints
@@ -134,13 +172,28 @@ fun GlasmioBottomSheet(
             val first = anchors.medium ?: anchors.large
             val offset = if (sheetState.hasAnchors) sheetState.offset else anchors.hidden
             val frame = layout.frame(offset, first, fullHeightDetentAvailable = !fitContent)
+            val glass = remember(sheetState) { Animatable(1f) }
+            val glassTarget = desktopSheetGlassTarget(frame.expansionProgress, sheetState.isVisible,
+                visible && sheetState.targetValue != GlasmioSheetValue.Hidden)
+            LaunchedEffect(glassTarget) {
+                glass.animateTo(glassTarget, if (sheetState.controllerPresentationInFlight) IosSheetPresentationMotion
+                    else IosSheetMotion.materialSpringSpec())
+            }
             val panelWidth = with(density) { frame.visibleWidth.coerceAtLeast(1f).toDp() }
             val panelHeight = with(density) { frame.visibleHeight.coerceAtLeast(1f).toDp() }
             val drag = rememberDraggableState { amount -> sheetState.dragBy(amount) }
+            val largest by rememberUpdatedState(anchors.large)
+            val onScrollHidden by rememberUpdatedState<(()->Unit)> { if (visible) dismiss() }
+            val scrollConnection = remember(sheetState, scope) {
+                DesktopSheetScrollConnection(sheetState, scope, { largest }, { onScrollHidden() })
+            }
+            DisposableEffect(scrollConnection, prefersScrollingExpandsWhenScrolledToEdge) {
+                onDispose { scrollConnection.dispose() }
+            }
             GlasmioSheetSurface(
                 modifier.offset { IntOffset(frame.visibleLeft.roundToInt(), frame.visibleTop.roundToInt()) }
                     .width(panelWidth).heightIn(max = panelHeight).blockOutsideTap(),
-                backdrop,
+                backdrop, glassFraction = glass.value,
             ) {
                 contentBackground?.invoke(this)
                 Column(
@@ -154,7 +207,7 @@ fun GlasmioBottomSheet(
                         Modifier.fillMaxWidth().heightIn(min = 24.dp)
                             .draggable(
                                 drag, Orientation.Vertical,
-                                onDragStarted = { sheetState.beginDrag() },
+                                onDragStarted = { scrollConnection.handOffToHandle(); sheetState.beginDrag() },
                                 onDragStopped = { speed ->
                                     sheetState.endDrag(speed)
                                     if (sheetState.currentValue == GlasmioSheetValue.Hidden && visible) dismiss()
@@ -170,11 +223,22 @@ fun GlasmioBottomSheet(
                     ) {
                         Box(Modifier.size(36.dp, 5.dp).background(LocalGlassColors.current.tertiaryContent, ConvexCapsule))
                     }
-                    if (topBar != null) topBar()
-                    else if (title.isNotEmpty()) Text(title, Modifier.padding(bottom = 8.dp), style = IosTypography.headline)
-                    Column(Modifier.fillMaxWidth(), content = content)
+                    if (topBar != null) {
+                        val blurProgress = topBarBlurProgress.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
+                        Box(Modifier.fillMaxWidth()) {
+                            if (blurProgress > .001f) GlassSurface(
+                                Modifier.matchParentSize(), backdrop, NavigationGlassMaterial.RegularMedium,
+                                cornerRadius = 0.dp, tint = LocalGlassColors.current.elevatedBackground.copy(alpha = .26f * blurProgress),
+                            ) {}
+                            topBar()
+                        }
+                    } else if (title.isNotEmpty()) Text(title, Modifier.padding(bottom = 8.dp), style = IosTypography.headline)
+                    Column(Modifier.fillMaxWidth().then(
+                        if (prefersScrollingExpandsWhenScrolledToEdge) Modifier.nestedScroll(scrollConnection) else Modifier,
+                    ), content = content)
                 }
             }
+            windowOverlay?.invoke(this)
         }
     }
 }
@@ -188,6 +252,15 @@ fun GlasmioSheetCardGroups(modifier: Modifier = Modifier, content: @Composable C
 fun GlasmioSheetCardList(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     GlasmioSheetCardGroups(modifier.verticalScroll(rememberScrollState()), content)
 }
+
+@Composable
+fun GlasmioSheetCardList(
+    modifier: Modifier = Modifier,
+    state: LazyListState = rememberLazyListState(),
+    contentPadding: PaddingValues = PaddingValues(16.dp),
+    content: LazyListScope.() -> Unit,
+) = LazyColumn(modifier.fillMaxWidth(), state = state, contentPadding = contentPadding,
+    verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
 
 @Composable
 fun GlasmioActionSheet(
@@ -227,6 +300,30 @@ fun GlasmioSheetTopToolbar(
 }
 
 @Composable
-fun GlasmioSheetToolbarButton(onClick: () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    GlasmioButton(onClick, modifier, size = GlasmioButtonSize.Medium) { content() }
+fun GlasmioSheetButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit,
+) = GlasmioButton(onClick, modifier, enabled = enabled, content = content)
+
+@Composable
+fun GlasmioSheetToolbarButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    onLongClick: (() -> Unit)? = null,
+    content: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit,
+) = GlasmioIconButton(onClick = onClick, modifier = modifier, enabled = enabled,
+    onLongClick = onLongClick, nativeNavigationFlex = true, content = content)
+
+
+// Material detent policy and tints adapted from Glasmio c0c1950, Apache-2.0.
+internal fun desktopSheetGlassTarget(expansion: Float, visible: Boolean, notClosing: Boolean): Float =
+    if (expansion > .5f && visible && notClosing) 0f else 1f
+
+internal fun desktopSheetPlateColor(dark: Boolean, glassFraction: Float): Color {
+    val glass = glassFraction.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
+    return if (dark) Color(0xFF1C1C1E).copy(alpha = 1f - glass)
+    else lerp(Color(0xFFF5F5F4), Color(0xFFE2E2E7), glass).copy(alpha = 1f - glass * .45f)
 }

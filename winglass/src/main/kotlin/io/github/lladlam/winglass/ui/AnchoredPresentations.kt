@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -94,7 +95,9 @@ fun GlasmioCascadingMenu(
     modifier: Modifier = Modifier,
     anchor: @Composable () -> Unit,
 ) {
-    GlasmioMenu(expanded, onExpandedChange, items.size, modifier, anchor = anchor) { backdrop, close ->
+    GlasmioMenu(expanded, onExpandedChange, items.size, modifier, anchor = {
+        Box(Modifier.glasmioMenuGesture(onOpenMenu = { onExpandedChange(true) }, mouseLongPress = true)) { anchor() }
+    }) { backdrop, close ->
         CascadingItems(items, backdrop, close)
     }
 }
@@ -109,18 +112,22 @@ private fun CascadingItems(
     items.forEachIndexed { index, item ->
         var rowBounds by remember { mutableStateOf<Rect?>(null) }
         Box(Modifier.onGloballyPositioned { rowBounds = it.boundsInWindow() }) {
-            GlasmioMenuItem(
-                item.title,
-                onClick = {
-                    if (item.children.isNotEmpty()) openSubmenu = index
-                    else {
-                        close()
-                        item.onClick?.invoke()
-                    }
-                },
-                systemName = item.systemName ?: if (item.children.isNotEmpty()) "chevron.forward" else null,
-                destructive = item.destructive, enabled = item.enabled, backdrop = backdrop,
-            )
+            CompositionLocalProvider(LocalDesktopMenuDwellMillis provides
+                DesktopSubmenuDwellMillis.takeIf { item.children.isNotEmpty() && openSubmenu != index },
+            ) {
+                GlasmioMenuItem(
+                    item.title,
+                    onClick = {
+                        if (item.children.isNotEmpty()) openSubmenu = index
+                        else {
+                            close()
+                            item.onClick?.invoke()
+                        }
+                    },
+                    systemName = item.systemName ?: if (item.children.isNotEmpty()) "chevron.forward" else null,
+                    destructive = item.destructive, enabled = item.enabled, backdrop = backdrop,
+                )
+            }
             if (item.children.isNotEmpty()) {
                 val motion = remember { LiquidMenuMorphMotion() }
                 val mounted = remember { mutableStateOf(false) }
@@ -154,7 +161,10 @@ fun <T> GlasmioPopUpButton(
 ) {
     var open by remember { mutableStateOf(false) }
     GlasmioMenu(open, { open = it }, options.size, modifier, anchor = {
-        GlasmioButton({ open = true }) { Text(label(selected)) }
+        GlasmioButton(
+            { open = true },
+            Modifier.glasmioMenuGesture(onOpenMenu = { open = true }, mouseLongPress = true),
+        ) { Text(label(selected)) }
     }) { backdrop, close ->
         options.forEach { option ->
             GlasmioMenuItem(

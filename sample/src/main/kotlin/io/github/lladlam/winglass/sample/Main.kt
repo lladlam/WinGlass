@@ -39,6 +39,16 @@ import io.github.lladlam.winglass.WinGlassTheme
 fun main(args: Array<String>) = application {
     val optics = "--optics-fixture" in args
     val menu = "--menu-fixture" in args
+    val volume = "--volume-fixture" in args
+    val button = "--button-fixture" in args
+    val bottomLensPlane = "--bottom-lens-plane-fixture" in args
+    val bottomContact = "--bottom-contact-fixture" in args
+    val scaffold = "--scaffold-fixture" in args
+    val sheetDetent = "--sheet-detent-fixture" in args
+    val editing = "--editing-fixture" in args
+    val messages = "--message-fixture" in args
+    val glasmioCatalog = "--glasmio-catalog" in args
+    val toolbar = "--toolbar-fixture" in args
     val rangeProbe = "--range-probe" in args
     val darkFixture = "--dark" in args
     val restingFixture = "--rest" in args
@@ -51,10 +61,10 @@ fun main(args: Array<String>) = application {
         onCloseRequest = ::exitApplication,
         undecorated = capturePath != null,
         resizable = capturePath == null,
-        title = if (rangeProbe) "WinGlass range probe" else if (menu) "WinGlass menu fixture" else if (optics) "WinGlass optical fixture" else "WinGlass",
+        title = if (glasmioCatalog) "WinGlass Glasmio catalog" else if (bottomLensPlane) "WinGlass bottom lens plane fixture" else if (bottomContact) "WinGlass bottom contact fixture" else if (button) "WinGlass button fixture" else if (sheetDetent) "WinGlass sheet detent fixture" else if (editing) "WinGlass editing fixture" else if (messages) "WinGlass message fixture" else if (scaffold) "WinGlass scaffold fixture" else if (toolbar) "WinGlass toolbar fixture" else if (volume) "WinGlass volume fixture" else if (rangeProbe) "WinGlass range probe" else if (menu) "WinGlass menu fixture" else if (optics) "WinGlass optical fixture" else "WinGlass",
         state = rememberWindowState(width = 900.dp, height = if (optics) 600.dp else 650.dp),
     ) {
-        if (rangeProbe) RangeProbeFixture()
+        if (glasmioCatalog) GlasmioCatalogPort() else if (bottomLensPlane) BottomLensPlaneFixture(darkFixture, "--reduced" in args, "--rtl" in args, "--blank-marker" !in args) else if (bottomContact) BottomContactFixture(darkFixture, "--reduced" in args, "--rtl" in args) else if (button) ButtonFixture(darkFixture) else if (sheetDetent) SheetDetentFixture(darkFixture, "--reduced" in args, "--cells" in args) else if (editing) EditingFixture(darkFixture) else if (messages) MessageFixture(darkFixture, "--rtl" in args) else if (scaffold) ScaffoldFixture(darkFixture) else if (toolbar) ToolbarFixture(darkFixture) else if (volume) VolumeFixture(darkFixture) else if (rangeProbe) RangeProbeFixture()
         else if (menu) MenuFixture(darkFixture, "--cascade" in args, captureOpen)
         else if (optics) OpticalFixture(darkFixture, restingFixture)
         else DesktopCatalog()

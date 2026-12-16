@@ -22,6 +22,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.dp
+import io.github.lladlam.winglass.core.GlassColors
 import io.github.lladlam.winglass.core.IosTypography
 import io.github.lladlam.winglass.core.LocalGlassColors
 import io.github.lladlam.winglass.core.LocalGlassContentColor
@@ -40,8 +41,7 @@ fun GlasmioMessageBubble(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = LocalGlassColors.current
-    val fill = if (color != Color.Unspecified) color else if (outgoing) colors.accent else colors.systemGray5
-    val foreground = if (contentColor != Color.Unspecified) contentColor else if (outgoing) Color.White else colors.content
+    val (fill, foreground) = messageBubbleColors(colors, outgoing, color, contentColor)
     val shape = MessageBubbleDefaults.shape(outgoing, showTail)
     CompositionLocalProvider(LocalContentColor provides foreground, LocalGlassContentColor provides foreground) {
         ProvideTextStyle(IosTypography.body.copy(color = foreground)) {
@@ -83,7 +83,7 @@ object MessageBubbleDefaults {
         }
 
     @Composable
-    fun minimumHeight(showTail: Boolean = true): Dp = pillHeight * if (showTail) 1.169625f else 1f
+    fun minimumHeight(showTail: Boolean = true): Dp = messageBubbleMinimumHeight(pillHeight, showTail)
 
     @Composable
     fun shape(outgoing: Boolean, showTail: Boolean = true): MessageBubbleShape {
@@ -94,7 +94,7 @@ object MessageBubbleDefaults {
     /** iOS 27 round tails reserve only their native vertical inset inside the outline. */
     @Composable
     fun contentPadding(outgoing: Boolean, showTail: Boolean = true): PaddingValues {
-        val tail = if (showTail) pillHeight * 0.169625f else 0.dp
+        val tail = messageBubbleTailInset(pillHeight, showTail)
         return PaddingValues(
             start = 14.dp,
             end = 14.dp,
@@ -102,4 +102,20 @@ object MessageBubbleDefaults {
             bottom = 10.dp + tail,
         )
     }
+}
+
+
+// Shared measured values; outgoing affects tail reflection, not the text insets.
+internal fun messageBubbleMinimumHeight(pillHeight: Dp, showTail: Boolean): Dp =
+    pillHeight * if (showTail) 1.169625f else 1f
+
+internal fun messageBubbleTailInset(pillHeight: Dp, showTail: Boolean): Dp =
+    if (showTail) pillHeight * .169625f else 0.dp
+
+internal fun messageBubbleColors(
+    colors: GlassColors, outgoing: Boolean, fill: Color, content: Color,
+): Pair<Color, Color> {
+    val body = if (fill != Color.Unspecified) fill else if (outgoing) colors.accent else colors.systemGray5
+    val ink = if (content != Color.Unspecified) content else if (outgoing) Color.White else colors.content
+    return body to ink
 }

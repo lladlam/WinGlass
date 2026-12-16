@@ -9,6 +9,7 @@ import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -21,8 +22,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.lladlam.winglass.GlassBackdropHost
 import io.github.lladlam.winglass.OpticalGlassSurface
+import io.github.lladlam.winglass.ui.DesktopControlLensSource
 import io.github.lladlam.winglass.DesktopMaterialSpec
 import io.github.lladlam.winglass.LocalBackdropFrame
+import io.github.lladlam.winglass.glass.render.LocalPortableBackdrop
 import io.github.lladlam.winglass.core.GlasmioTheme
 import io.github.lladlam.winglass.core.LocalGlassAppearance
 import io.github.lladlam.winglass.core.LocalGlassColors
@@ -54,6 +57,7 @@ fun GlasmioBackdropHost(
 fun GlasmioBackdropProvider(backdrop: Backdrop, content: @Composable () -> Unit) {
     CompositionLocalProvider(
         LocalBackdropFrame provides backdrop.frame,
+        LocalPortableBackdrop provides backdrop.takeIf { it.portable },
         LocalGlassBackdrop provides backdrop,
         LocalBlurBackdrop provides backdrop,
         content = content,
@@ -83,7 +87,10 @@ fun GlassSurface(
         colors.elevatedBackground.copy(alpha = base + (diffusion - 0.5f) * 0.24f)
     }
     val useNativeFace = tint == Color.Unspecified && !appearance.adaptiveColorScheme
-    CompositionLocalProvider(LocalBackdropFrame provides (if (sampleBackdrop) backdrop.frame else null)) {
+    CompositionLocalProvider(
+        LocalBackdropFrame provides (if (sampleBackdrop) backdrop.frame else null),
+        LocalPortableBackdrop provides backdrop.takeIf { sampleBackdrop && it.portable },
+    ) {
         OpticalGlassSurface(
             modifier = modifier,
             cornerRadius = cornerRadius,
@@ -124,14 +131,30 @@ fun GlassControlLens(
     backdrop: Backdrop = LocalGlassBackdrop.current,
     restingColor: Color = Color.Transparent,
     content: @Composable BoxScope.() -> Unit,
+) = desktopGlassControlLens(style, lift, modifier, backdrop, restingColor, null, content)
+
+@Composable
+internal fun desktopGlassControlLens(
+    style: NativeControlLensStyle,
+    lift: Float,
+    modifier: Modifier,
+    backdrop: Backdrop,
+    restingColor: Color,
+    bottomSources: DesktopBottomLensSources?,
+    content: @Composable BoxScope.() -> Unit,
 ) {
+    val source = remember { DesktopControlLensSource() }
+    val effectiveBackdrop = bottomSources?.materialSource ?: source.backdrop(backdrop)
     val colors = LocalGlassColors.current
     val appearance = LocalGlassAppearance.current
     val t = if (appearance.liquidGlassEnabled && lift.isFinite()) lift.coerceIn(0f, 1f) else 0f
     val coating = restingColor.copy(alpha = restingColor.alpha * (1f - .88f * t))
-    CompositionLocalProvider(LocalBackdropFrame provides backdrop.frame) {
+    CompositionLocalProvider(
+        LocalBackdropFrame provides effectiveBackdrop.frame,
+        LocalPortableBackdrop provides effectiveBackdrop.takeIf { it.portable },
+    ) {
         OpticalGlassSurface(
-            modifier = modifier,
+            modifier = modifier.then(source.modifier),
             cornerRadius = 1000.dp,
             blurRadius = 0.dp,
             refraction = Dp.Unspecified,
@@ -143,6 +166,7 @@ fun GlassControlLens(
             adaptiveAppearance = false,
             spec = DesktopMaterialSpec(NavigationGlassMaterial.Clear, colors.isDark,
                 appearance.resolvedGlassDiffusion, false, style, lift),
+            bottomSources = bottomSources,
             content = content,
         )
     }

@@ -68,52 +68,21 @@ fun <T> GlasmioNavigationBar(
     compact: Boolean = false,
     backdrop: Backdrop = LocalGlassBackdrop.current,
 ) {
-    GlassSurface(modifier, backdrop, cornerRadius = 1000.dp, shape = ConvexCapsule) {
-        Row(
-            Modifier.padding(4.dp).selectableGroup().horizontalScroll(rememberScrollState()),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            items.forEach { item ->
-                androidx.compose.runtime.key(item.key) {
-                    val chosen = selected == item.key
-                    val interaction = remember { MutableInteractionSource() }
-                    val lift = desktopControlLift(interaction)
-                    val colors = LocalGlassColors.current
-                    val color = if (chosen) colors.accent else colors.content
-                    val target = Modifier.widthIn(min = if (compact) 44.dp else 58.dp)
-                        .heightIn(min = style.surfaceHeight - 8.dp).clip(ConvexCapsule)
-                        .semantics { contentDescription = item.contentDescription }
-                        .selectable(chosen, interactionSource = interaction, indication = null, role = Role.Tab) { onSelected(item.key) }
-                    val label: @Composable () -> Unit = {
-                        AnimatedVisibility(!compact) {
-                            Text(item.label, style = IosTypography.caption, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
-                    val icon: @Composable () -> Unit = { SfIcon(item.symbol, null, tint = color, size = style.iconSize) }
-                    val button: @Composable () -> Unit = {
-                        if (style == GlasmioNavigationBarStyle.Horizontal) {
-                            Row(
-                                Modifier.padding(horizontal = 10.dp),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) { icon(); label() }
-                        } else {
-                            Column(Modifier.padding(horizontal = 9.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                icon()
-                                label()
-                            }
-                        }
-                    }
-                    if (chosen) {
-                        GlassControlLens(NativeControlLensStyle.TabBarIndicator, lift, target,
-                            backdrop, colors.accent.copy(alpha = .17f)) { Box(Modifier.align(Alignment.Center)) { button() } }
-                    } else Box(target, contentAlignment = Alignment.Center) { button() }
-                }
-            }
-        }
-    }
+    DesktopNavigationCapsule(items, selected, onSelected, modifier, style, compact, backdrop)
+
 }
+
+/** The same capsule contents for an adaptive parent that already owns its optical shell. */
+@Composable
+internal fun <T> GlasmioNavigationBarContent(
+    items: List<GlasmioTabItem<T>>,
+    selected: T,
+    onSelected: (T) -> Unit,
+    modifier: Modifier = Modifier,
+    style: GlasmioNavigationBarStyle = GlasmioNavigationBarStyle.Portrait,
+    compact: Boolean = false,
+    backdrop: Backdrop = LocalGlassBackdrop.current,
+) = DesktopNavigationCapsule(items, selected, onSelected, modifier, style, compact, backdrop, drawSurface = false)
 
 @Composable
 fun <T> GlasmioTabBar(
@@ -155,7 +124,9 @@ fun GlasmioSidebarSectionHeader(title: String, modifier: Modifier = Modifier) {
 enum class GlasmioBottomToolbarStyle { Text, Symbols, Search }
 
 object GlasmioToolbarDefaults {
-    val Height = 56.dp
+    val Height = 62.dp
+    val ControlHeight = 44.dp
+    val VerticalPadding = (Height - ControlHeight) / 2
 }
 
 @Composable
@@ -164,22 +135,15 @@ fun GlasmioTopBar(
     style: GlasmioTopBarStyle = GlasmioTopBarStyle.Default,
     navigation: @Composable RowScope.() -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
-) {
-    GlassSurface(modifier) {
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = GlasmioToolbarDefaults.Height).padding(horizontal = 9.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
-        ) {
-            navigation()
-            Column(Modifier.weight(1f)) {
-                val type = if (style == GlasmioTopBarStyle.LargeTitle) IosTypography.largeTitle else IosTypography.headline
-                Text(title, style = type, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                subtitle?.let { Text(it, style = IosTypography.caption, maxLines = 1) }
-            }
-            actions()
-        }
-    }
-}
+    collapseProgress: Float = 1f,
+    collapseProgressProvider: (() -> Float)? = null,
+    navigationStyle: io.github.lladlam.winglass.scaffold.GlasmioToolbarActionStyle =
+        io.github.lladlam.winglass.scaffold.GlasmioToolbarActionStyle.Merged,
+    actionsStyle: io.github.lladlam.winglass.scaffold.GlasmioToolbarActionStyle =
+        io.github.lladlam.winglass.scaffold.GlasmioToolbarActionStyle.Merged,
+    actionsSeparationProgress: Float? = null,
+) = DesktopTopToolbar(title, modifier, subtitle, style, collapseProgressProvider ?: { collapseProgress },
+        navigationStyle, actionsStyle, actionsSeparationProgress, navigation, actions)
 
 @Composable
 fun GlasmioBottomToolbar(

@@ -32,7 +32,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 
-private class OverlayEntry(val draw: @Composable BoxScope.(Boolean) -> Unit)
+private class OverlayEntry(
+    val canOwnFocus: () -> Boolean,
+    val draw: @Composable BoxScope.(Boolean) -> Unit,
+)
 private val LocalOverlays = staticCompositionLocalOf<MutableList<OverlayEntry>?> { null }
 
 @Composable
@@ -45,8 +48,12 @@ internal fun GlasmioOverlayHost(modifier: Modifier, content: @Composable BoxScop
         Box(modifier, propagateMinConstraints = true) {
             content()
             val mounted = overlays.toList()
-            mounted.forEachIndexed { index, entry ->
-                key(entry) { Box(Modifier.matchParentSize()) { entry.draw(this, index == mounted.lastIndex) } }
+            // An exiting submenu stays mounted while its glass morph settles,
+            // and non-interactive overlays (e.g. a magnifier) can sit above a menu.
+            // They must not prevent the next active pane from reclaiming keyboard focus.
+            val focusOwner = mounted.lastOrNull { it.canOwnFocus() }
+            mounted.forEach { entry ->
+                key(entry) { Box(Modifier.matchParentSize()) { entry.draw(this, entry === focusOwner) } }
             }
         }
     }
@@ -79,7 +86,7 @@ internal fun GlasmioOverlay(
         }
     } else {
         val entry = remember(overlays) {
-            OverlayEntry { ownsFocus ->
+            OverlayEntry(canOwnFocus = { currentDismiss != null }) { ownsFocus ->
                 CompositionLocalProvider(locals) {
                     OverlayPane(currentDismiss, currentPane, escape, outside, currentDim, ownsFocus, currentContent)
                 }

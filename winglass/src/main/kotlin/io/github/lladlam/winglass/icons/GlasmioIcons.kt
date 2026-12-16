@@ -8,6 +8,9 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.automirrored.outlined.Reply
+import androidx.compose.material.icons.outlined.ContentPaste
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
@@ -61,6 +64,25 @@ object MaterialGlasmioIconResolver : GlasmioIconResolver {
         }.build()
     }
 
+    private val unpin by lazy {
+        ImageVector.Builder("Unpin", 24.dp, 24.dp, 24f, 24f).apply {
+            path(stroke = SolidColor(Color.Black), strokeLineWidth = 1.6f, strokeLineCap = StrokeCap.Round) {
+                moveTo(9f, 3f)
+                lineTo(15f, 3f)
+                lineTo(15f, 9f)
+                lineTo(17.5f, 11.5f)
+                lineTo(17.5f, 14f)
+                moveTo(7.5f, 11.5f)
+                lineTo(6.5f, 12.5f)
+                lineTo(6.5f, 15f)
+                lineTo(12f, 15f)
+                lineTo(12f, 21f)
+                moveTo(3.5f, 3.5f)
+                lineTo(20.5f, 20.5f)
+            }
+        }.build()
+    }
+
     override fun resolve(systemName: String): ImageVector = when {
         systemName == "xmark" || systemName.startsWith("xmark.circle") -> Icons.Default.Close
         systemName.startsWith("checkmark") -> Icons.Default.Check
@@ -69,6 +91,10 @@ object MaterialGlasmioIconResolver : GlasmioIconResolver {
         systemName == "minus" || systemName.startsWith("minus.") -> Icons.Default.Remove
         systemName.startsWith("chevron.backward") || systemName.startsWith("arrow.backward") -> Icons.AutoMirrored.Filled.ArrowBack
         systemName.startsWith("chevron.forward") || systemName.startsWith("arrow.forward") -> Icons.AutoMirrored.Filled.ArrowForward
+        systemName.startsWith("arrowshape.turn.up.left") -> Icons.AutoMirrored.Outlined.Reply
+        systemName.startsWith("document.on.clipboard") || systemName.startsWith("doc.on.clipboard") -> Icons.Outlined.ContentPaste
+        systemName.startsWith("pin.slash") -> unpin
+        systemName == "pin" || systemName == "pin.fill" -> Icons.Outlined.PushPin
         systemName.startsWith("arrow.uturn.backward") -> Icons.AutoMirrored.Filled.Undo
         systemName.startsWith("rectangle.portrait.and.arrow") -> Icons.AutoMirrored.Filled.ExitToApp
         systemName.startsWith("chevron.left") -> Icons.Default.ChevronLeft

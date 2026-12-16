@@ -118,6 +118,8 @@ class GlasmioSheetState(
     private var controllerDimming by mutableFloatStateOf(0f)
     private var controllerDimmingVelocity = 0f
 
+    internal val controllerPresentationInFlight get() = controllerDimmingActive && isAnimationRunning
+
     val hasAnchors: Boolean get() = anchors != null
     val hasMediumDetent: Boolean get() = anchors?.medium != null && !skipPartiallyExpanded
     val isVisible: Boolean get() = anchors?.let {

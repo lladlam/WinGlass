@@ -1,30 +1,66 @@
 package io.github.lladlam.winglass
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntSize
+import kotlin.math.ceil
+import androidx.compose.ui.graphics.layer.drawLayer
+
+import io.github.lladlam.winglass.glass.LocalDesktopBottomContact
+import io.github.lladlam.winglass.glass.LocalBottomControlContactMemberActive
+
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import io.github.lladlam.winglass.core.LocalGlassColors
 import io.github.lladlam.winglass.glass.ConvexCapsule
+import io.github.lladlam.winglass.glass.LocalGlassBackdrop
 import io.github.lladlam.winglass.glass.GlassSurface as MaterialGlassSurface
+import io.github.lladlam.winglass.glass.inspectDragGestures
+import io.github.lladlam.winglass.glass.render.Backdrop
 
 // Glasmio's text-button sizes and horizontal padding (Copyright 2026 NEORUAA, Apache-2.0).
 enum class GlassButtonSize(internal val height: Int, internal val horizontalPadding: Int) {
@@ -42,43 +78,143 @@ fun GlassButton(
     size: GlassButtonSize = GlassButtonSize.Medium,
     content: @Composable RowScope.() -> Unit,
 ) {
-    val interactions = remember { MutableInteractionSource() }
-    val pressed by interactions.collectIsPressedAsState()
-    val hovered by interactions.collectIsHoveredAsState()
-    val focused by interactions.collectIsFocusedAsState()
-    val tintAlpha by animateFloatAsState(
-        targetValue = when {
-            pressed -> 0.65f
-            hovered -> 0.46f
-            else -> 0.32f
-        },
-        animationSpec = spring(dampingRatio = 0.8f),
-    )
-    val focusRing = if (focused) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, CircleShape)
-        else Modifier
-    MaterialGlassSurface(
-        modifier = modifier.then(focusRing).clickable(
-            interactionSource = interactions,
-            indication = null,
-            enabled = enabled,
-            role = Role.Button,
-            onClick = onClick,
-        ),
-        cornerRadius = 1000.dp,
-        shape = ConvexCapsule,
-        tint = MaterialTheme.colorScheme.surface.copy(alpha = tintAlpha.coerceIn(0f, 1f)),
-    ) {
+    val original = MaterialTheme.colorScheme.onSurface
+    val color = original.copy(alpha = if (enabled) 1f else .38f)
+    DesktopButtonSurface(onClick, modifier.heightIn(min = size.height.dp), enabled, LocalGlassBackdrop.current,
+        ConvexCapsule, Color.Unspecified, color) {
         Row(
-            modifier = Modifier.heightIn(min = size.height.dp).padding(horizontal = size.horizontalPadding.dp)
-                .retainMenuAnchorForeground(),
-            horizontalArrangement = Arrangement.Center,
+            modifier = Modifier.padding(horizontal = size.horizontalPadding.dp).retainMenuAnchorForeground(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val style = MaterialTheme.typography.labelLarge
-            val color = MaterialTheme.colorScheme.onSurface
-            ProvideTextStyle(style.copy(color = color.copy(alpha = if (enabled) 1f else 0.38f))) {
-                content()
-            }
+            ProvideTextStyle(MaterialTheme.typography.labelLarge.copy(color = color)) { content() }
         }
     }
+}
+
+@Composable
+internal fun DesktopButtonSurface(
+    onClick: () -> Unit,
+    modifier: Modifier,
+    enabled: Boolean,
+    backdrop: Backdrop,
+    shape: Shape,
+    tint: Color,
+    contentColor: Color,
+    sampleBackdrop: Boolean = true,
+    onLongClick: (() -> Unit)? = null,
+    nativeNavigationFlex: Boolean = false,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val appearance = LocalGlassAppearance.current
+    val dark = LocalGlassColors.current.isDark
+    val interactions = remember { MutableInteractionSource() }
+    val hovered by interactions.collectIsHoveredAsState()
+    val focused by interactions.collectIsFocusedAsState()
+    val scope = rememberCoroutineScope()
+    val motion = remember(scope) { DesktopButtonMotion(scope) }
+    var measured by remember { mutableStateOf(IntSize.Zero) }
+    val density = LocalDensity.current.density
+    val motionSpec by rememberUpdatedState<(Boolean) -> DesktopButtonSpring> { pressed ->
+        desktopButtonSpring(pressed, nativeNavigationFlex, maxOf(measured.width, measured.height) / density)
+    }
+    LaunchedEffect(enabled) { if (!enabled) motion.cancel() }
+    LaunchedEffect(focused) {
+        if (!focused) motion.up(DesktopButtonPressOwner.Keyboard, motionSpec(false))
+    }
+    val clickable = if (onLongClick != null) Modifier.combinedClickable(
+        interactionSource = interactions, indication = null, enabled = enabled, role = Role.Button,
+        onLongClick = onLongClick, onClick = onClick,
+    ) else Modifier.clickable(
+        interactionSource = interactions, indication = null, enabled = enabled, role = Role.Button, onClick = onClick,
+    )
+    val input = if (!enabled) Modifier else Modifier
+        .onPreviewKeyEvent {
+            if (it.key == Key.Enter || it.key == Key.NumPadEnter || it.key == Key.Spacebar || it.key == Key.DirectionCenter) {
+                if (it.type == KeyEventType.KeyDown) motion.down(DesktopButtonPressOwner.Keyboard,
+                    Offset(measured.width / 2f, measured.height / 2f), motionSpec(true))
+                else if (it.type == KeyEventType.KeyUp) motion.up(DesktopButtonPressOwner.Keyboard, motionSpec(false))
+            }
+            false // Compose still owns Space/Enter activation, repeats and accessibility actions.
+        }
+        .pointerInput(motion) {
+            try {
+                inspectDragGestures(
+                    onDragStart = { motion.down(DesktopButtonPressOwner.Pointer, it.position, motionSpec(true)) },
+                    onDragEnd = { motion.up(DesktopButtonPressOwner.Pointer, motionSpec(false)) },
+                    onDragCancel = { motion.up(DesktopButtonPressOwner.Pointer, motionSpec(false)) },
+                ) { event, _ -> motion.move(event.position) }
+            } finally {
+                motion.up(DesktopButtonPressOwner.Pointer, motionSpec(false))
+            }
+        }
+    val ring = if (focused && enabled) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, shape) else Modifier
+    val group = (LocalDesktopBottomContact.current ?: LocalDesktopToolbarGroup.current)?.takeIf {
+        enabled && tint == Color.Unspecified && sampleBackdrop && it.backdrop === backdrop
+    }
+    val member = remember { Any() }
+    val sources = group?.bottomLens
+    val foreground = if (sources != null) rememberGraphicsLayer() else null
+    val memberActive = rememberUpdatedState(LocalBottomControlContactMemberActive.current)
+    val livePress = remember(motion) { { motion.pressProgress + motion.offset.x + motion.offset.y } }
+    DisposableEffect(group, member) {
+        onDispose { group?.release(member); sources?.removeNeighbor(member) }
+    }
+    val buttonModifier = modifier.onSizeChanged { measured = it }.then(input).then(clickable)
+        .graphicsLayer {
+            if (enabled && appearance.liquidGlassEnabled) {
+                val transform = desktopButtonTransform(size, this.density, motion.pressProgress,
+                    motion.offset, nativeNavigationFlex)
+                translationX = transform.translation.x
+                translationY = transform.translation.y
+                scaleX = transform.scaleX
+                scaleY = transform.scaleY
+            } else {
+                translationX = 0f
+                translationY = 0f
+                scaleX = 1f
+                scaleY = 1f
+            }
+        }.then(ring)
+    val buttonContent: @Composable BoxScope.() -> Unit = {
+        // Draw after material and before the caption. OpticalGlassSurface clips to [shape].
+        Box(Modifier.matchParentSize().drawWithContent {
+            if (enabled) {
+                if (hovered) drawRect(Brush.verticalGradient(listOf(
+                    if (dark) Color.White.copy(alpha = .09f) else Color.Black.copy(alpha = .055f),
+                    Color.Transparent,
+                )))
+                if (motion.glowProgress > .001f) {
+                    drawDesktopButtonGlow(motion.position, motion.glowProgress, motion.dissipationProgress,
+                        dark, tint.takeIf { it != Color.Unspecified })
+                }
+            }
+            drawContent()
+        })
+        CompositionLocalProvider(LocalContentColor provides contentColor) {
+            val recording = if (sources != null && foreground != null) Modifier
+                .onGloballyPositioned { sources.placeNeighbor(member, foreground, it) { memberActive.value() } }
+                .drawWithContent {
+                    if (sources.capturing && memberActive.value() && size.width >= 1f && size.height >= 1f) {
+                        val original = this
+                        val previous = drawContext.canvas
+                        foreground.record(Density(density, fontScale), layoutDirection,
+                            IntSize(ceil(size.width).toInt(), ceil(size.height).toInt())) {
+                            original.drawContext.canvas = drawContext.canvas
+                            try { original.drawContent() } finally { original.drawContext.canvas = previous }
+                        }
+                        sources.recordNeighbor(member)
+                        drawLayer(foreground)
+                    } else drawContent()
+                } else Modifier
+            Box(Modifier.align(Alignment.Center).then(recording), content = content)
+        }
+    }
+    if (group == null) {
+        MaterialGlassSurface(buttonModifier, backdrop = backdrop, sampleBackdrop = sampleBackdrop,
+            cornerRadius = 1000.dp, shape = shape, tint = tint, content = buttonContent)
+    } else {
+        Box(buttonModifier.onGloballyPositioned { group.place(member, it, livePress) { memberActive.value() } }.clip(shape), content = buttonContent)
+    }
+
 }

@@ -1,0 +1,105 @@
+package io.github.lladlam.winglass.sample
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.dp
+import io.github.lladlam.winglass.core.IosTypography
+import io.github.lladlam.winglass.icons.SfIcon
+import io.github.lladlam.winglass.ui.*
+
+@Composable
+internal fun GlasmioMenusDemo(dark: Boolean, onDark: (Boolean) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    var selection by rememberSaveable { mutableStateOf("Default") }
+    var result by rememberSaveable { mutableStateOf("") }
+    var alert by rememberSaveable { mutableStateOf(false) }
+    var inputAlert by rememberSaveable { mutableStateOf(false) }
+    var nestedMenu by remember { mutableStateOf(false) }
+    var appearancePopover by remember { mutableStateOf(false) }
+    var appearanceBounds by remember { mutableStateOf<Rect?>(null) }
+    var name by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
+
+    val scroll = rememberScrollState()
+    Column(Modifier.fillMaxSize().portObservedScroll(scroll).verticalScroll(scroll).padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("Menus", style = IosTypography.largeTitle)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                GlasmioButton({ onDark(!dark) }, size = GlasmioButtonSize.Small) {
+                    SfIcon(if (dark) "sun.max" else "moon", if (dark) "Light appearance" else "Dark appearance", size = 18.dp)
+                }
+                GlasmioMenu(expanded, { expanded = it }, itemCount = 4, anchor = {
+                    GlasmioButton(
+                        { expanded = true },
+                        Modifier.glasmioMenuGesture(onOpenMenu = { expanded = true }, mouseLongPress = true),
+                        size = GlasmioButtonSize.Small,
+                    ) { SfIcon("ellipsis", "Menu", size = 18.dp) }
+                }) { backdrop, close ->
+                    GlasmioMenuItem("Favorite", { result = "Favorite"; close() }, systemName = "heart", backdrop = backdrop)
+                    GlasmioMenuItem("Duplicate", { result = "Duplicate"; close() }, systemName = "plus.square.on.square", backdrop = backdrop)
+                    GlasmioMenuItem("Unavailable", {}, systemName = "nosign", enabled = false, backdrop = backdrop)
+                    GlasmioMenuItem("Delete", { result = "Delete"; close() }, systemName = "trash", destructive = true, backdrop = backdrop)
+                }
+            }
+        }
+        GlasmioGroupedList {
+            GlasmioListRow("Pop-up Button", showTopSeparator = false, trailing = {
+                GlasmioPopUpButton(listOf("Default", "Recent", "Name"), selection.takeIf { it in listOf("Default", "Recent", "Name") } ?: "Default",
+                    { selection = it; result = it }, label = { it })
+            })
+            GlasmioListRow("Alert", onClick = { alert = true })
+            GlasmioListRow("Input Alert", onClick = { inputAlert = true })
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            GlasmioCascadingMenu(nestedMenu, { nestedMenu = it }, listOf(
+                GlasmioCascadingMenuItem("Options", enabled = false),
+                GlasmioCascadingMenuItem("Download", systemName = "arrow.down.circle.fill", onClick = { result = "Download" }),
+                GlasmioCascadingMenuItem("Favorite", systemName = "star.fill", onClick = { result = "Favorite" }),
+                GlasmioCascadingMenuItem("Share", systemName = "arrowshape.turn.up.forward.fill", onClick = { result = "Share" }),
+                GlasmioCascadingMenuItem("Sort By", systemName = "arrow.up.arrow.down", children = listOf(
+                    GlasmioCascadingMenuItem("Name", onClick = { selection = "Name"; result = "Name" }),
+                    GlasmioCascadingMenuItem("Recent", onClick = { selection = "Recent"; result = "Recent" }),
+                )),
+                GlasmioCascadingMenuItem("Favorite", systemName = "heart", onClick = { result = "Favorite" }),
+            )) {
+                GlasmioButton({ nestedMenu = true },
+                    Modifier.glasmioMenuGesture(onOpenMenu = { nestedMenu = true }, mouseLongPress = true),
+                    size = GlasmioButtonSize.Medium) { Text("Cascading Menu") }
+            }
+            GlasmioPopover(appearancePopover, { appearancePopover = false }, adaptToSheet = false,
+                anchorBoundsInWindow = appearanceBounds, anchor = {
+                    GlasmioTooltip("Change appearance") {
+                        GlasmioButton({ appearancePopover = true }, modifier = Modifier.onGloballyPositioned {
+                            appearanceBounds = it.boundsInWindow()
+                        }, size = GlasmioButtonSize.Medium) { Text("Popover") }
+                    }
+                }) {
+                Text("Appearance", Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = IosTypography.headline)
+                GlasmioMenuSwitchItem("Dark Mode", dark, onDark, Modifier.testTag("popover-dark-mode"))
+            }
+        }
+        if (result.isNotEmpty()) GlasmioGroupedTableFooter(result)
+    }
+    GlasmioAlertDialog(visible = alert, onDismissRequest = { alert = false }, title = "Save Changes?",
+        message = "Your changes will appear in this sample.", buttons = listOf(
+            GlasmioAlertButtonSpec("Cancel", { alert = false }, GlasmioAlertButtonRole.Cancel),
+            GlasmioAlertButtonSpec("Save", { result = "Saved"; alert = false }),
+        ))
+    GlasmioAlertDialog(visible = inputAlert, onDismissRequest = { inputAlert = false }, title = "Name",
+        buttons = listOf(
+            GlasmioAlertButtonSpec("Cancel", { inputAlert = false }, GlasmioAlertButtonRole.Cancel),
+            GlasmioAlertButtonSpec("Done", { result = name.text.trim(); inputAlert = false }, enabled = name.text.isNotBlank()),
+        )) {
+        GlasmioAlertFieldGroup { GlasmioAlertTextField(name, { name = it }, "Name") }
+    }
+}
