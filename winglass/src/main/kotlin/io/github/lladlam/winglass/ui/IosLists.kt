@@ -34,6 +34,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -42,6 +43,7 @@ import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.input.pointer.pointerInput
@@ -147,11 +149,15 @@ fun Modifier.glasmioGroupedListBackground(shape: Shape = GroupedListShape): Modi
     val row = if (shape is GroupedListSlice) drawWithContent {
         clipRect { this@drawWithContent.drawContent() }
     } else this
-    // Keep the virtual slice's translated group path; do not recompute corners on every row.
-    val clipped = row.clip(shape)
     val sheet = LocalDesktopSheetMaterial.current
-    return if (sheet != null) clipped.desktopSheetCell(sheet)
-        else clipped.background(LocalGlassColors.current.elevatedBackground)
+    // A retained Compose clip can cache an opaque dark cell even after the
+    // custom backplate changes. Keep the same outline in the scene draw pass.
+    return if (sheet != null) {
+        row.drawWithCache {
+            val path = Path().apply { addOutline(shape.createOutline(size, layoutDirection, this@drawWithCache)) }
+            onDrawWithContent { clipPath(path) { this@onDrawWithContent.drawContent() } }
+        }.desktopSheetCell(sheet)
+    } else row.clip(shape).background(LocalGlassColors.current.elevatedBackground)
 }
 
 @Composable
@@ -205,11 +211,12 @@ fun GlasmioGroupedList(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val group = remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val inSheet = LocalDesktopSheetMaterial.current != null
     CompositionLocalProvider(LocalGroupedListCoordinates provides if (framed) group else null) {
         Column(
             modifier.fillMaxWidth().then(
                 if (framed) Modifier.onGloballyPositioned { group.value = it }
-                    .glasmioGroupedListClip().glasmioGroupedListBackground() else Modifier,
+                    .then(if (inSheet) Modifier else Modifier.glasmioGroupedListClip()).glasmioGroupedListBackground() else Modifier,
             ),
             content = content,
         )

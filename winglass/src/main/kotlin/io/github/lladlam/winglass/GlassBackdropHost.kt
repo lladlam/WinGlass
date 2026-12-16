@@ -33,6 +33,16 @@ internal class BackdropFrame(
             field = value
         }
     private var buffer: Surface? = null
+    private val hostObservers = LinkedHashSet<() -> Unit>()
+
+    fun observeHostFrame(observer: () -> Unit): () -> Unit {
+        hostObservers += observer
+        return { hostObservers -= observer }
+    }
+
+    fun publishHostFrame() {
+        if (hostObservers.isNotEmpty()) hostObservers.toList().forEach { it() }
+    }
     val opticalMips = DesktopGlassMipPyramid()
 
     fun sourceLevel(): DesktopGlassLevel? {
@@ -99,6 +109,7 @@ fun GlassBackdropHost(
                                 SamplingMode.LINEAR,
                             )
                         }
+                        frame.publishHostFrame()
                     }
                     // The snapshot is the optical input only. Drawing sampled content into
                     // the Compose scene keeps retained child layers (e.g. scroll and text)

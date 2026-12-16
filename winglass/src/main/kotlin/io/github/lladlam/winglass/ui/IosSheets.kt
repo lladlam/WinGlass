@@ -1,10 +1,8 @@
 package io.github.lladlam.winglass.ui
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.layer.drawLayer
-import androidx.compose.ui.graphics.rememberGraphicsLayer
-import androidx.compose.ui.layout.onGloballyPositioned
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
@@ -42,6 +40,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -49,8 +49,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.onSizeChanged
@@ -69,9 +71,14 @@ import io.github.lladlam.winglass.core.glasmioString
 import io.github.lladlam.winglass.geometry.ContinuousRoundedRectangle
 import io.github.lladlam.winglass.glass.ConvexCapsule
 import io.github.lladlam.winglass.glass.GlassSurface
+import io.github.lladlam.winglass.glass.GlasmioBackdropProvider
 import io.github.lladlam.winglass.glass.LocalBlurBackdrop
 import io.github.lladlam.winglass.glass.NavigationGlassMaterial
+import io.github.lladlam.winglass.glass.desktopRasterPlane
+import io.github.lladlam.winglass.glass.rememberDesktopRasterPlane
 import io.github.lladlam.winglass.glass.render.Backdrop
+import io.github.lladlam.winglass.glass.render.backdrops.emptyBackdrop
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -90,27 +97,75 @@ fun GlasmioSheetSurface(
     shape: Shape = GlasmioModalSheetShape,
     glassFraction: Float = 1f,
     content: @Composable BoxScope.() -> Unit,
+) = DesktopSheetSurface(modifier, backdrop, shape, glassFraction, directBackplate = false, content = content)
+
+/** The host can record a fresh source while a retained sheet is not redrawn.
+ * Schedule at most one repair per unseen source; a normal scene draw acknowledges it first. */
+private class SheetBackdropDrawSync {
+    var source = 0L
+    var seen = 0L
+    val redraw = mutableLongStateOf(0L)
+}
+
+@Composable
+private fun DesktopSheetSurface(
+    modifier: Modifier,
+    backdrop: Backdrop,
+    shape: Shape = GlasmioModalSheetShape,
+    glassFraction: Float,
+    directBackplate: Boolean,
+    contentBackground: (@Composable BoxScope.() -> Unit)? = null,
+    content: @Composable BoxScope.() -> Unit,
 ) {
     val fraction = if (LocalGlassAppearance.current.reduceTransparency) 0f
         else glassFraction.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
     val dark = LocalGlassColors.current.isDark
     val fill = desktopSheetPlateColor(dark, fraction)
     val fractionState = rememberUpdatedState(fraction)
-    val plate = rememberGraphicsLayer()
-    val sheetMaterial = remember(dark, plate) { DesktopSheetMaterial(dark, fractionState, plate) }
-    Box(modifier.clip(shape)) {
-        // Only the background gets recorded. No rows or glyphs feed back into their own optical source.
-        val backdropModifier = Modifier.matchParentSize().onGloballyPositioned { sheetMaterial.coordinates = it }
-        if (fraction > 0f) {
-            Box(backdropModifier.drawWithContent {
-                plate.record { this@drawWithContent.drawContent() }
-                drawLayer(plate)
-            }) {
-                GlassSurface(Modifier.matchParentSize(), backdrop, NavigationGlassMaterial.RegularLarge,
-                    cornerRadius = 34.dp, shape = shape, tint = fill) {}
+    val sampling = fraction > 0f
+    val plate = rememberDesktopRasterPlane(traceTag = "SHEET_MATERIAL", active = sampling)
+    val sync = remember(backdrop) { SheetBackdropDrawSync() }
+    val scope = rememberCoroutineScope()
+    DisposableEffect(backdrop, sync, fraction > 0f) {
+        val frame = backdrop.frame
+        var pending: Job? = null
+        val observed: () -> Unit = {
+            sync.source++
+            if (pending?.isActive != true) pending = scope.launch {
+                withFrameNanos { }
+                if (sync.seen != sync.source) sync.redraw.longValue = sync.source
             }
-        } else {
-            Box(backdropModifier.background(fill))
+        }
+        val detach = if (fraction <= 0f) null
+            else if (frame != null) frame.observeHostFrame(observed) else backdrop.observeSourceChanges(observed)
+        onDispose { detach?.invoke(); pending?.cancel() }
+    }
+    val sheetMaterial = remember(dark, plate, directBackplate, sync) {
+        DesktopSheetMaterial(dark, fractionState, plate, plate.sceneBackdrop, directBackplate, sync.redraw)
+    }
+    Box(modifier.drawWithCache {
+        val path = when (val outline = shape.createOutline(size, layoutDirection, this)) {
+            is Outline.Rectangle -> Path().apply { addRect(outline.rect) }
+            is Outline.Rounded -> Path().apply { addRoundRect(outline.roundRect) }
+            is Outline.Generic -> outline.path
+        }
+        // Clip in the current scene pass. A retained shape layer can replay an
+        // earlier opaque recording when only the app backdrop changes.
+        onDrawWithContent { clipPath(path) { this@onDrawWithContent.drawContent() } }
+    }) {
+        val background = Modifier.matchParentSize()
+        val liveBackground = if (sampling) background.drawWithContent {
+            sync.redraw.longValue
+            sync.seen = sync.source
+            drawContent()
+        }.desktopRasterPlane(plate) else background
+        // Compose the explicit background once, together with the base glass. The
+        // grabber, header and body are siblings after this pass, never source pixels.
+        Box(liveBackground) {
+            if (sampling) GlassSurface(Modifier.matchParentSize(), backdrop, NavigationGlassMaterial.RegularLarge,
+                cornerRadius = 34.dp, shape = shape, tint = fill) {}
+            else Box(Modifier.matchParentSize().background(fill))
+            contentBackground?.invoke(this)
         }
         CompositionLocalProvider(LocalDesktopSheetMaterial provides sheetMaterial) { content() }
     }
@@ -190,12 +245,13 @@ fun GlasmioBottomSheet(
             DisposableEffect(scrollConnection, prefersScrollingExpandsWhenScrolledToEdge) {
                 onDispose { scrollConnection.dispose() }
             }
-            GlasmioSheetSurface(
+            DesktopSheetSurface(
                 modifier.offset { IntOffset(frame.visibleLeft.roundToInt(), frame.visibleTop.roundToInt()) }
                     .width(panelWidth).heightIn(max = panelHeight).blockOutsideTap(),
                 backdrop, glassFraction = glass.value,
+                directBackplate = contentBackground == null && topBarBlurProgress <= .001f,
+                contentBackground = contentBackground,
             ) {
-                contentBackground?.invoke(this)
                 Column(
                     Modifier.fillMaxWidth().windowInsetsPadding(contentNavigationBarInsets())
                         .onSizeChanged { if (it.height > 0 && (fitHeight == 0 || !sheetState.isDragging)) fitHeight = it.height },
@@ -225,12 +281,15 @@ fun GlasmioBottomSheet(
                     }
                     if (topBar != null) {
                         val blurProgress = topBarBlurProgress.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
+                        val sheet = LocalDesktopSheetMaterial.current
+                        val chromeBackdrop = sheet?.chromePlate?.takeIf { sheet.vibrancy > 0f }
                         Box(Modifier.fillMaxWidth()) {
                             if (blurProgress > .001f) GlassSurface(
-                                Modifier.matchParentSize(), backdrop, NavigationGlassMaterial.RegularMedium,
+                                Modifier.matchParentSize(), chromeBackdrop ?: backdrop, NavigationGlassMaterial.RegularMedium,
                                 cornerRadius = 0.dp, tint = LocalGlassColors.current.elevatedBackground.copy(alpha = .26f * blurProgress),
+                                sampleBackdrop = chromeBackdrop != null,
                             ) {}
-                            topBar()
+                            GlasmioBackdropProvider(chromeBackdrop ?: emptyBackdrop()) { topBar() }
                         }
                     } else if (title.isNotEmpty()) Text(title, Modifier.padding(bottom = 8.dp), style = IosTypography.headline)
                     Column(Modifier.fillMaxWidth().then(

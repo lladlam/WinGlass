@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
@@ -27,6 +26,8 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.hideFromAccessibility
 
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
@@ -197,16 +198,34 @@ internal fun DesktopCascadeRows(
         key(identity, occurrence) {
             if (item.separatorBefore) DesktopCascadeSeparator(columns)
             var bounds by remember { mutableStateOf<Rect?>(null) }
-            val row = remember { movableContentOf<CascadeRowContent> { DesktopCascadeItemRow(it) } }
-            if (selected != null && displayedIndex == index && selected.title == item.title &&
-                item.enabled && item.children.isNotEmpty()) {
-                Box(Modifier.height(cascadeRowHeight(item)))
+            val lifted = selected != null && displayedIndex == index && selected.title == item.title &&
+                item.enabled && item.children.isNotEmpty()
+            // Keep the rear row measured and its layer mounted, but not readable or
+            // actionable while its visible counterpart occupies the submenu overlay.
+            // Removing and reinserting it across a closing overlay can leave the
+            // retained menu portal with a stale, blank placeholder.
+            val rearVisible by rememberUpdatedState(!lifted)
+            Box(Modifier.drawWithContent { if (rearVisible) drawContent() }
+                .then(if (lifted) Modifier.clearAndSetSemantics { hideFromAccessibility() } else Modifier)) {
+                CompositionLocalProvider(LocalDesktopMenuDwellMillis provides
+                    DesktopSubmenuDwellMillis.takeIf { item.children.isNotEmpty() && selected == null }) {
+                    DesktopCascadeItemRow(CascadeRowContent(item,
+                        Modifier.onGloballyPositioned { bounds = it.boundsInWindow() },
+                        backdrop, enabled && selected == null, false, columns = columns) {
+                        if (stage.selected != null || !enabled) return@CascadeRowContent
+                        if (item.children.isEmpty()) activate { item.onClick?.invoke() }
+                        else bounds?.takeUnless { it.isEmpty }?.let {
+                            stage.show(CascadeSelection(index, item.title, it, item, unique))
+                        }
+                    })
+                }
+            }
+            if (lifted) {
                 val child = rememberDesktopCascadeStage()
                 val childColumns = cascadeColumns(item.children, item)
                 DesktopCascadeReveal(stage, selected.source, item, triggerPivotX, item.children, child.visual, backdrop) { interactive ->
-                    // Keep the row's composition and semantic identity, replacing it in the rear list with a spacer.
                     CompositionLocalProvider(LocalDesktopMenuDwellMillis provides null) {
-                        row(CascadeRowContent(item, Modifier, backdrop,
+                        DesktopCascadeItemRow(CascadeRowContent(item, Modifier, backdrop,
                             stage.open && child.selected == null, true, stage.appearance, childColumns) {
                                 if (child.selected != null) child.close() else stage.close()
                             })
@@ -217,16 +236,6 @@ internal fun DesktopCascadeRows(
                         DesktopCascadeSeparator(childColumns)
                         DesktopCascadeRows(child, item.children, backdrop, interactive, .5f, childColumns, activate)
                     }
-                }
-            } else {
-                CompositionLocalProvider(LocalDesktopMenuDwellMillis provides
-                    DesktopSubmenuDwellMillis.takeIf { item.children.isNotEmpty() && selected == null }) {
-                    row(CascadeRowContent(item, Modifier.onGloballyPositioned { bounds = it.boundsInWindow() },
-                        backdrop, enabled && selected == null, false, columns = columns) {
-                        if (stage.selected != null || !enabled) return@CascadeRowContent
-                        if (item.children.isEmpty()) activate { item.onClick?.invoke() }
-                        else bounds?.takeUnless { it.isEmpty }?.let { stage.show(CascadeSelection(index, item.title, it, item, unique)) }
-                    })
                 }
             }
         }

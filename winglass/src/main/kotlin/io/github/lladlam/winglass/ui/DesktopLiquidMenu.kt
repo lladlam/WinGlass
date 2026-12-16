@@ -171,10 +171,20 @@ internal fun DesktopLiquidMenu(
                         val body = placement.target
                         if (mounted.value && body != null) {
                             val m = elasticFrame()
-                            val g = DesktopMenuGeometry(m, placement.origin)
-                            val transform = desktopMenuContentTransform(body, m.bounds, m.contentZoom)
-                            portal.draw(this, g, transform.copy(topLeft = transform.topLeft - placement.origin),
-                                m.contentProgress * (rear?.contentAlpha ?: 1f), gaussian = gaussian.update(g))
+                            val alpha = m.contentProgress * (rear?.contentAlpha ?: 1f)
+                            if (rear != null && alpha >= .999f && m.lensHeight <= .08f &&
+                                m.portalBlur + m.contentBlur <= .08f &&
+                                kotlin.math.abs(m.contentZoom - 1f) <= .001f) {
+                                // At rest there is no optical displacement. Staying in the scene
+                                // draw path lets an invalidated rear row repaint after Escape
+                                // without an offscreen portal replay of the previous frame.
+                                drawContent()
+                            } else {
+                                val g = DesktopMenuGeometry(m, placement.origin)
+                                val transform = desktopMenuContentTransform(body, m.bounds, m.contentZoom)
+                                portal.draw(this, g, transform.copy(topLeft = transform.topLeft - placement.origin),
+                                    alpha, gaussian = gaussian.update(g))
+                            }
                         }
                     }.blockOutsideTap().verticalScroll(rememberScrollState()).padding(padding),
                     content = { CompositionLocalProvider(LocalDesktopMenuPanel provides panel) { content() } },

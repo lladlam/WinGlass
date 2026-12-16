@@ -30,6 +30,9 @@ import kotlin.math.roundToInt
  */
 internal class DesktopRasterPlane(precision: GlassWorkingPrecision, private val traceTag: String?) : Backdrop(), AutoCloseable {
     private val layer = BackdropFrame(precision)
+    // A downstream scene sibling can consume this frame directly rather than
+    // resampling through a subscription, which could invalidate its producer.
+    internal val sceneBackdrop = Backdrop(layer)
     private val observers = LinkedHashSet<() -> Unit>()
     private val trace = when (traceTag) {
         "SIDEBAR_MATERIAL" -> java.lang.Boolean.getBoolean("winglass.qa.traceSidebarMaterial")

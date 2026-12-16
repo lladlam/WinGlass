@@ -6,16 +6,23 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
@@ -26,7 +33,6 @@ import io.github.lladlam.winglass.core.IosTypography
 import io.github.lladlam.winglass.core.LocalGlassColors
 import io.github.lladlam.winglass.geometry.ContinuousRoundedRectangle
 import io.github.lladlam.winglass.icons.SfIcon
-import kotlin.math.roundToInt
 
 internal val CascadePadding = 10.dp
 internal val CascadeSeparatorHeight = 20.dp
@@ -169,16 +175,26 @@ internal fun DesktopCascadeItemRow(s: CascadeRowContent) {
             Spacer(Modifier.width(12.dp))
         }
         Column(Modifier.weight(1f)) {
-            Text(action.title, style = IosTypography.body, color = ink,
-                fontWeight = if (s.heading || s.titleProgress > 0f) FontWeight(
-                    (400f + 200f * s.titleProgress.coerceIn(0f,1f)).roundToInt()) else FontWeight.Normal,
-                maxLines = if ('\n' in action.title) 2 else 1, overflow = TextOverflow.Ellipsis)
+            val layout = remember { mutableStateOf<TextLayoutResult?>(null) }
+            Text(action.title, style = IosTypography.body, color = ink, fontWeight = FontWeight.Normal,
+                modifier = Modifier.drawWithContent {
+                    drawContent()
+                    val strokeEm = cascadeLabelStrokeEm(s.titleProgress)
+                    if (strokeEm > 0f) layout.value?.let { glyphs ->
+                        // Preserve shaping, line breaks and click bounds on systems with
+                        // discrete weights. Draw around the same regular glyph paths.
+                        val width = glyphs.layoutInput.style.fontSize.toPx() * strokeEm
+                        drawText(glyphs, color = ink, drawStyle = Stroke(width, join = StrokeJoin.Round))
+                    }
+                },
+                maxLines = if ('\n' in action.title) 2 else 1, overflow = TextOverflow.Ellipsis,
+                onTextLayout = { layout.value = it })
             action.subtitle?.let { Text(it, style = IosTypography.footnote, color = c.secondaryContent,
                 maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
         if (action.children.isNotEmpty()) {
             Box(Modifier.size(14.dp, 22.dp).graphicsLayer {
-                rotationZ = direction * (if (s.heading) -90f * s.titleProgress.coerceIn(0f,1f) else 0f)
+                rotationZ = cascadeDisclosureDegrees(s.titleProgress, rtl = direction < 0)
                 if (direction < 0) scaleX = -1f
             }, contentAlignment = Alignment.Center) {
                 SfIcon("chevron.right", null, size = 14.dp, tint = ink)
@@ -186,3 +202,10 @@ internal fun DesktopCascadeItemRow(s: CascadeRowContent) {
         }
     }
 }
+
+
+// Glasmio desktop fallback: 400→600 appears as 0→.028 em, without remeasuring the typeface.
+internal fun cascadeLabelStrokeEm(progress: Float): Float = .028f * progress.coerceIn(0f, 1f)
+
+internal fun cascadeDisclosureDegrees(progress: Float, rtl: Boolean): Float =
+    (if (rtl) -90f else 90f) * progress.coerceIn(0f, 1f)

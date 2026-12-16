@@ -3,6 +3,8 @@ package io.github.lladlam.winglass.ui
 import androidx.compose.ui.graphics.Color
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import kotlin.test.assertFalse
 
 class DesktopSheetMaterialTest {
     @Test fun cellAndSemanticLabelTransfersMatchPinnedEndpoints() {
@@ -13,6 +15,15 @@ class DesktopSheetMaterialTest {
         assertEquals(-.4f, desktopSheetLabelBias(false, true))
         assertEquals(.95f, desktopSheetLabelBias(true, false))
         assertEquals(.3f, desktopSheetLabelBias(true, true))
+    }
+
+    @Test fun onlyDirectFullyVibrantDarkBackplatesUseAdditiveInk() {
+        assertTrue(desktopSheetAdditiveInk(true, 1f, true))
+        assertFalse(desktopSheetAdditiveInk(true, .999f, true))
+        assertFalse(desktopSheetAdditiveInk(true, 1f, false))
+        assertFalse(desktopSheetAdditiveInk(false, 1f, true))
+        assertFalse(desktopSheetAdditiveInk(true, 0f, true))
+        assertFalse(desktopSheetAdditiveInk(true, Float.NaN, true))
     }
 
     @Test fun picksOpaqueOnlyPastTheExpandedThresholdAndRevertsWhileClosing() {

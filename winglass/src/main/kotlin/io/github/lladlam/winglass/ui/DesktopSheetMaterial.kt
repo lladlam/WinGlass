@@ -5,6 +5,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.LongState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
@@ -17,29 +18,32 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.graphics.drawscope.withTransform
-import androidx.compose.ui.graphics.layer.GraphicsLayer
-import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import io.github.lladlam.winglass.glass.render.backdropTransform
+import io.github.lladlam.winglass.glass.render.Backdrop
 
 enum class GlasmioSheetGroupedListStyle { Native, ToolbarTint }
 val LocalGlasmioSheetGroupedListStyle = staticCompositionLocalOf { GlasmioSheetGroupedListStyle.Native }
 internal val LocalDesktopSheetMaterial = staticCompositionLocalOf<DesktopSheetMaterial?> { null }
 
 @Stable
-internal class DesktopSheetMaterial(val dark: Boolean, val fraction: State<Float>, val plate: GraphicsLayer) {
-    var coordinates: LayoutCoordinates? = null
+internal class DesktopSheetMaterial(
+    val dark: Boolean, val fraction: State<Float>, val plate: Backdrop, val chromePlate: Backdrop,
+    val directBackplate: Boolean, val sourceRedraw: LongState,
+) {
     val vibrancy get() = fraction.value.coerceIn(0f, 1f)
+    val additiveInk get() = desktopSheetAdditiveInk(dark, vibrancy, directBackplate)
     val cell get() = if (dark) Color(0xFF272729) else Color.White
     val separator get() = if (dark) Color(0x80545458) else Color(0x1F3C3C43)
     val primary get() = if (dark) Color.White else Color.Black
     val secondary get() = if (dark) Color(0x99EBEBF5) else Color(0x993C3C43)
 }
+
+internal fun desktopSheetAdditiveInk(dark: Boolean, vibrancy: Float, directBackplate: Boolean): Boolean =
+    dark && vibrancy >= 1f && directBackplate
 
 internal fun desktopSheetCellFill(dark: Boolean, fraction: Float): Color =
     (if (dark) Color(0xFF272729) else Color.White).copy(alpha = 1f - .45f * fraction.coerceIn(0f, 1f))
@@ -58,6 +62,8 @@ private fun biasFilter(bias: Float): ColorFilter = ColorFilter.colorMatrix(Color
     0f, 0f, 0f, 1f, 0f,
 )))
 private val cellBias = biasFilter(.06f)
+private val cellPlus = Color.White.copy(alpha = .06f)
+private val secondaryPlus = Color.White.copy(alpha = .30f)
 private class PlateTarget { var coordinates: LayoutCoordinates? = null }
 
 @Composable
@@ -72,15 +78,22 @@ internal fun Modifier.desktopSheetCell(context: DesktopSheetMaterial): Modifier 
     val target = remember(context) { PlateTarget() }
     val paint = remember { Paint().apply { colorFilter = cellBias } }
     return onGloballyPositioned { target.coordinates = it }.drawWithContent {
+        if (context.additiveInk) {
+            drawRect(cellPlus, blendMode = BlendMode.Plus)
+            drawContent()
+            return@drawWithContent
+        }
         val v = context.vibrancy
-        val matrix = if (v > 0f) backdropTransform(context.coordinates, target.coordinates, false) else null
+        if (v > 0f) context.sourceRedraw.longValue
         drawRect(context.cell)
-        if (matrix != null) {
+        if (v > 0f && context.plate.canRead(target.coordinates)) {
             val canvas = drawContext.canvas
             paint.alpha = v
             canvas.saveLayer(Rect(Offset.Zero, size), paint)
             try {
-                clipRect { withTransform({ transform(matrix) }) { drawLayer(context.plate) } }
+                clipRect {
+                    with(context.plate) { drawBackdrop(this@drawWithContent, target.coordinates) }
+                }
             } finally {
                 canvas.restore()
             }
@@ -114,27 +127,40 @@ internal fun DesktopSheetLabel(
         }
     }
     val mergePaint = remember { Paint() }
+    val additivePaint = remember {
+        Paint().apply {
+            blendMode = BlendMode.Plus
+            colorFilter = ColorFilter.tint(secondaryPlus, BlendMode.SrcIn)
+        }
+    }
     Text(
         text,
         modifier.onGloballyPositioned { target.coordinates = it }.drawWithContent {
-            val fraction = context.vibrancy
-            val matrix = if (fraction > 0f) backdropTransform(context.coordinates, target.coordinates, false) else null
-            val v = if (matrix != null) fraction else 0f
             val rect = Rect(Offset.Zero, size)
             val canvas = drawContext.canvas
+            if (context.additiveInk) {
+                // Same visible destination as the pinned dark sheet: premultiplied
+                // white .30 added only where these glyphs paint, no plate readback.
+                canvas.saveLayer(rect, additivePaint)
+                try { drawContent() } finally { canvas.restore() }
+                return@drawWithContent
+            }
+            val fraction = context.vibrancy
+            if (fraction > 0f) context.sourceRedraw.longValue
+            val v = if (fraction > 0f && context.plate.canRead(target.coordinates)) fraction else 0f
             if (v < 1f) {
                 semanticPaint.alpha = 1f - v
                 canvas.saveLayer(rect, semanticPaint)
                 try { drawContent() } finally { canvas.restore() }
             }
-            if (matrix != null && v > 0f) {
+            if (v > 0f) {
                 mergePaint.alpha = v
                 canvas.saveLayer(rect, mergePaint)
                 try {
                     clipRect {
                         this@drawWithContent.drawContent()
                         canvas.saveLayer(rect, maskPaint)
-                        try { withTransform({ transform(matrix) }) { drawLayer(context.plate) } }
+                        try { with(context.plate) { drawBackdrop(this@drawWithContent, target.coordinates) } }
                         finally { canvas.restore() }
                     }
                 } finally { canvas.restore() }
