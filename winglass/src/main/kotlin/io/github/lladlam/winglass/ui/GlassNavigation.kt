@@ -82,7 +82,7 @@ internal fun <T> GlasmioNavigationBarContent(
     style: GlasmioNavigationBarStyle = GlasmioNavigationBarStyle.Portrait,
     compact: Boolean = false,
     backdrop: Backdrop = LocalGlassBackdrop.current,
-) = DesktopNavigationCapsule(items, selected, onSelected, modifier, style, compact, backdrop, drawSurface = false)
+) = DesktopNavigationCapsule(items, selected, onSelected, modifier, style, compact, backdrop, drawSurface = false, interactive = false)
 
 @Composable
 fun <T> GlasmioTabBar(

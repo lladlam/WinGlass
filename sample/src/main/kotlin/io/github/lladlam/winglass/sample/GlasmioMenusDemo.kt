@@ -41,19 +41,30 @@ internal fun GlasmioMenusDemo(dark: Boolean, onDark: (Boolean) -> Unit) {
     }
     val toolbarAnchor = rememberGlasmioMenuAnchorState()
     val headerActions: PortHeaderActions = { interactive ->
-        GlasmioIconButton(if (dark) "sun.max" else "moon", if (dark) "Light appearance" else "Dark appearance",
-            onClick = { onDark(!dark) }, modifier = Modifier.testTag("port-menus-appearance"), enabled = interactive)
-        if (!interactive) GlasmioIconButton("ellipsis", null, {}, enabled = false)
-        else GlasmioMenu(expanded, { expanded = it }, itemCount = 4, menuAnchorState = toolbarAnchor, anchor = {
-            GlasmioIconButton("ellipsis", "Menu", { expanded = true },
-                Modifier.glasmioMenuAnchor(toolbarAnchor).testTag("port-menus-toolbar-menu")
-                    .glasmioMenuGesture(onOpenMenu = { expanded = true }, mouseLongPress = true))
-        }) { backdrop, close ->
-            GlasmioMenuItem("Favorite", { result = "Favorite"; close() }, systemName = "heart", backdrop = backdrop)
-            GlasmioMenuItem("Duplicate", { result = "Duplicate"; close() }, systemName = "plus.square.on.square", backdrop = backdrop)
-            GlasmioMenuItem("Unavailable", {}, systemName = "nosign", enabled = false, backdrop = backdrop)
-            GlasmioMenuItem("Delete", { result = "Delete"; close() }, systemName = "trash", destructive = true, backdrop = backdrop)
-        }
+        val folded = LocalPortHeaderFolded.current
+        GlasmioRetainedToolbarActions(buildList {
+            if (!folded) add(GlasmioToolbarSlot("menus.appearance", visualKey = dark) {
+                GlasmioToolbarVisualIconButton(
+                    if (dark) "sun.max" else "moon", if (dark) "Light appearance" else "Dark appearance",
+                    onClick = { onDark(!dark) }, modifier = Modifier.testTag("port-menus-appearance"), enabled = interactive,
+                )
+            })
+            add(GlasmioToolbarSlot("menus.ellipsis") {
+                if (!interactive) GlasmioIconButton("ellipsis", null, {}, enabled = false)
+                else GlasmioMenu(expanded, { expanded = it }, itemCount = if (folded) 5 else 4, menuAnchorState = toolbarAnchor, anchor = {
+                    GlasmioIconButton("ellipsis", "Menu", { expanded = true },
+                        Modifier.glasmioMenuAnchor(toolbarAnchor).testTag("port-menus-toolbar-menu")
+                            .glasmioMenuGesture(onOpenMenu = { expanded = true }, mouseLongPress = true))
+                }) { backdrop, close ->
+                    if (folded) GlasmioMenuItem(if (dark) "Light appearance" else "Dark appearance",
+                        { onDark(!dark); close() }, systemName = if (dark) "sun.max" else "moon", backdrop = backdrop)
+                    GlasmioMenuItem("Favorite", { result = "Favorite"; close() }, systemName = "heart", backdrop = backdrop)
+                    GlasmioMenuItem("Duplicate", { result = "Duplicate"; close() }, systemName = "plus.square.on.square", backdrop = backdrop)
+                    GlasmioMenuItem("Unavailable", {}, systemName = "nosign", enabled = false, backdrop = backdrop)
+                    GlasmioMenuItem("Delete", { result = "Delete"; close() }, systemName = "trash", destructive = true, backdrop = backdrop)
+                }
+            })
+        })
     }
     val toolbarBound = bindPortHeaderActions(headerActions)
     val scroll = rememberScrollState()

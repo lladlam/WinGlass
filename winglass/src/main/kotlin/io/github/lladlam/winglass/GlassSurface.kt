@@ -11,6 +11,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableLongStateOf
+import io.github.lladlam.winglass.glass.render.Backdrop
 import io.github.lladlam.winglass.glass.render.LocalPortableBackdrop
 import io.github.lladlam.winglass.glass.render.PortableBackdropCapture
 import androidx.compose.ui.Modifier
@@ -24,6 +25,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.lladlam.winglass.glass.DesktopBottomLensSources
@@ -68,7 +70,7 @@ fun GlassSurface(
     content: @Composable BoxScope.() -> Unit,
 ) {
     OpticalGlassSurface(modifier, cornerRadius, blurRadius, refraction, tint, shape, fallbackColor,
-        magnification, sampleTarget, adaptiveAppearance, null, null, content)
+        magnification, sampleTarget, adaptiveAppearance, null, null, content = content)
 }
 
 @Composable
@@ -85,6 +87,7 @@ internal fun OpticalGlassSurface(
     adaptiveAppearance: Boolean,
     spec: DesktopMaterialSpec?,
     bottomSources: DesktopBottomLensSources? = null,
+    liftedLabels: Backdrop? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val appearance = LocalGlassAppearance.current
@@ -100,6 +103,15 @@ internal fun OpticalGlassSurface(
         val detach = customSource?.observeSourceChanges { customEpoch.longValue = ++serial }
         onDispose { detach?.invoke(); customCapture?.close() }
     }
+    val labelsEpoch = if (liftedLabels != null) {
+        val epoch = remember(liftedLabels) { mutableLongStateOf(0L) }
+        DisposableEffect(liftedLabels) {
+            var serial = 0L
+            val detach = liftedLabels.observeSourceChanges { epoch.longValue = ++serial }
+            onDispose { detach() }
+        }
+        epoch
+    } else null
     val placement = remember { SurfacePlacement() }
     val controlContent = remember { ControlContentFrame() }
     val capturesControl = spec?.controlStyle == NativeControlLensStyle.SegmentedIndicator ||
@@ -208,7 +220,8 @@ internal fun OpticalGlassSurface(
                 ) {
                     // Rays can reach beyond the laid-out lens, including a neighboring glyph.
                     // A transparent guard band permits that without enlarging the hit area.
-                    val pad = if (bottomSources != null) 36.dp.roundToPx() else 0
+                    val pad = if (bottomSources != null || liftedLabels != null) 36.dp.roundToPx() else 0
+                    labelsEpoch?.longValue
                     val buffer = controlContent.bufferFor(kotlin.math.ceil(size.width).toInt() + pad * 2,
                         kotlin.math.ceil(size.height).toInt() + pad * 2)
                     val canvas = drawContext.canvas
@@ -218,7 +231,11 @@ internal fun OpticalGlassSurface(
                     try {
                         buffer.canvas.translate(pad.toFloat(), pad.toFloat())
                         bottomSources?.drawNeighbors(this@onDrawWithContent, coordinates)
-                        this@onDrawWithContent.drawContent()
+                        if (liftedLabels != null && liftedLabels.canRead(coordinates)) {
+                            with(liftedLabels) {
+                                drawBackdrop(Density(density, fontScale), coordinates)
+                            }
+                        } else this@onDrawWithContent.drawContent()
                     } finally {
                         buffer.canvas.restore()
                         drawContext.canvas = canvas

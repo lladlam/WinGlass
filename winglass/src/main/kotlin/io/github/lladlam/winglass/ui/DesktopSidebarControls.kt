@@ -23,6 +23,10 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,15 +45,21 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -134,20 +144,29 @@ import kotlin.math.roundToInt
 
 @Composable fun GlasmioSidebarSectionHeader(
     title: String,
+    expanded: Boolean = true,
+    onExpandedChange: ((Boolean) -> Unit)? = null,
+    detail: String? = null,
+    modifier: Modifier = Modifier,
+) = GlasmioSidebarSectionHeader(title, expanded, onExpandedChange, detail, modifier, onExpandedChange != null)
+
+@Composable fun GlasmioSidebarSectionHeader(
+    title: String,
     expanded: Boolean,
     onExpandedChange: ((Boolean) -> Unit)? = null,
     detail: String? = null,
     modifier: Modifier = Modifier,
+    showsDisclosure: Boolean,
 ) {
     val colors = LocalGlassColors.current
     Row(modifier.fillMaxWidth().heightIn(min = 54.dp)
-        .then(if (onExpandedChange != null) Modifier.clickable(role = Role.Button) { onExpandedChange(!expanded) } else Modifier)
+        .then(if (onExpandedChange != null) Modifier.clickable(interactionSource = null, indication = null, role = Role.Button) { onExpandedChange(!expanded) } else Modifier)
         .padding(start = 12.dp, end = 16.dp, top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(title, Modifier.weight(1f), style = IosTypography.subheadline, color = colors.secondaryContent,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (detail != null) Text(detail, Modifier.padding(start = 8.dp), style = IosTypography.subheadline,
             color = colors.secondaryContent)
-        if (onExpandedChange != null) SfIcon(if (expanded) "chevron.down" else "chevron.forward", null,
+        if (showsDisclosure) SfIcon(if (expanded) "chevron.down" else "chevron.forward", null,
             size = 12.dp, tint = colors.content, modifier = Modifier.padding(start = 12.dp))
     }
 }
@@ -155,24 +174,53 @@ import kotlin.math.roundToInt
 @Composable fun GlasmioSidebarSearchField(
     query: String, onQueryChange: (String) -> Unit, onSearch: (() -> Unit)? = null,
     placeholder: String = "Search", modifier: Modifier = Modifier,
+) = GlasmioSidebarSearchField(query, onQueryChange, onSearch, placeholder, modifier, enabled = true)
+
+@Composable fun GlasmioSidebarSearchField(
+    query: String, onQueryChange: (String) -> Unit, onSearch: (() -> Unit)? = null,
+    placeholder: String = "Search", modifier: Modifier = Modifier,
+    enabled: Boolean,
+    onBounds: ((Rect) -> Unit)? = null,
+) {
+    var previous by remember { mutableStateOf(TextFieldValue(query)) }
+    val value = previous.copy(text = query)
+    SideEffect { if (value != previous) previous = value }
+    GlasmioSidebarSearchField(value, {
+        previous = it
+        if (query != it.text) onQueryChange(it.text)
+    }, onSearch, placeholder, modifier, enabled, onBounds)
+}
+
+@Composable fun GlasmioSidebarSearchField(
+    query: TextFieldValue, onQueryChange: (TextFieldValue) -> Unit, onSearch: (() -> Unit)? = null,
+    placeholder: String = "Search", modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    onBounds: ((Rect) -> Unit)? = null,
+    inputModifier: Modifier = Modifier,
 ) {
     val colors = LocalGlassColors.current
-    Row(modifier.fillMaxWidth().padding(bottom = 20.dp).height(LocalGlassDimensions.current.iconButtonSize)
+    val capture = if (onBounds != null && enabled) Modifier.onGloballyPositioned { onBounds(it.boundsInWindow()) }
+        else Modifier
+    Row(modifier.fillMaxWidth().padding(bottom = 20.dp).then(capture).height(LocalGlassDimensions.current.iconButtonSize)
         .clip(ConvexCapsule).background(colors.segmentedControlBackground).padding(horizontal = 11.dp),
         verticalAlignment = Alignment.CenterVertically) {
         SfIcon("magnifyingglass", null, size = 16.dp, tint = colors.secondaryContent)
         Spacer(Modifier.width(8.dp))
-        BasicTextField(query, onQueryChange, Modifier.weight(1f).onPreviewKeyEvent {
-            if (onSearch != null && it.type == KeyEventType.KeyDown && (it.key == Key.Enter || it.key == Key.NumPadEnter)) {
+        BasicTextField(query, onQueryChange, Modifier.weight(1f).then(inputModifier).onPreviewKeyEvent {
+            if (!enabled || it.type != KeyEventType.KeyDown) false
+            else if (it.key == Key.A && (it.isCtrlPressed || it.isMetaPressed)) {
+                onQueryChange(query.copy(selection = TextRange(0, query.text.length), composition = null))
+                true
+            } else if (onSearch != null && (it.key == Key.Enter || it.key == Key.NumPadEnter)) {
                 onSearch()
                 true
             } else false
-        }, textStyle = IosTypography.body.copy(color = colors.content), singleLine = true,
+        }, textStyle = IosTypography.body.copy(color = colors.content), singleLine = true, enabled = enabled,
             cursorBrush = SolidColor(colors.accent), keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { onSearch?.invoke() }),
             decorationBox = { input ->
                 Box(contentAlignment = Alignment.CenterStart) {
-                    if (query.isEmpty()) Text(placeholder, style = IosTypography.body, color = colors.secondaryContent,
+                    if (query.text.isEmpty()) Text(placeholder, style = IosTypography.body, color = colors.secondaryContent,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                     input()
                 }

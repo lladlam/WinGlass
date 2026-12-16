@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.graphics.Brush
@@ -30,6 +31,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -63,6 +65,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.lladlam.winglass.core.GlassColors
 import io.github.lladlam.winglass.core.IosTypography
+import io.github.lladlam.winglass.core.IosPageHorizontalPadding
 import io.github.lladlam.winglass.core.LocalGlassColors
 import io.github.lladlam.winglass.glass.ConvexCapsule
 import io.github.lladlam.winglass.glass.GlasmioBackdropHost
@@ -70,6 +73,7 @@ import io.github.lladlam.winglass.glass.GlasmioMenuAnchorState
 import io.github.lladlam.winglass.glass.GlassSurface
 import io.github.lladlam.winglass.glass.glasmioMenuAnchor
 import io.github.lladlam.winglass.ui.GlasmioSearchBar
+import io.github.lladlam.winglass.ui.GlasmioToolbarActionGroup
 import io.github.lladlam.winglass.ui.GlasmioTopBarStyle
 
 /** Navigation adapters publish play time separately from gesture progress. */
@@ -205,6 +209,122 @@ fun GlasmioPinnedNavigationHeader(
                 Modifier.fillMaxWidth().graphicsLayer { alpha = endpoint.alpha }
                     .then(if (endpoint.interactive) Modifier else Modifier.clearAndSetSemantics { hideFromAccessibility() }),
             ) { chrome(endpoint.key, endpoint.interactive) }
+        }
+    }
+}
+
+/** Visual identity joins a stationary group across pages without adopting an old event callback. */
+data class GlasmioPinnedToolbarGroup(
+    val key: Any,
+    val visualKey: Any,
+    val onMeasured: (Int) -> Unit = {},
+    val content: @Composable RowScope.(interactive: Boolean) -> Unit,
+)
+
+data class GlasmioPinnedToolbarGroups(
+    val leading: GlasmioPinnedToolbarGroup? = null,
+    val trailing: GlasmioPinnedToolbarGroup? = null,
+)
+
+internal data class PinnedToolbarLayer(
+    val presence: Float, val belongsToSource: Boolean, val belongsToTarget: Boolean, val interactive: Boolean,
+)
+
+internal fun pinnedToolbarLayers(
+    hasSource: Boolean,
+    hasTarget: Boolean,
+    shared: Boolean,
+    fromOwnsInput: Boolean,
+    ownerMatches: Boolean,
+    progress: Float,
+): List<PinnedToolbarLayer> {
+    val p = progress.coerceIn(0f, 1f)
+    if (shared && hasSource && hasTarget)
+        return listOf(PinnedToolbarLayer(1f, true, true, ownerMatches))
+    return buildList {
+        val sourceInteractive = fromOwnsInput && ownerMatches
+        val targetInteractive = !fromOwnsInput && ownerMatches
+        if (hasSource && (p < 1f || sourceInteractive))
+            add(PinnedToolbarLayer(1f - p, true, false, sourceInteractive))
+        if (hasTarget && (p > 0f || targetInteractive))
+            add(PinnedToolbarLayer(p, false, true, targetInteractive))
+    }
+}
+
+/**
+ * Layout for the stationary leading/trailing groups. A matching action surface is mounted once
+ * and remains opaque. Different groups keep separate live bounds, follow navigation presence
+ * and become inert before their page can be detached.
+ */
+@Composable
+fun GlasmioKeyedPinnedNavigationHeader(
+    motion: GlasmioHeaderMotion,
+    interactiveEntry: Any?,
+    modifier: Modifier = Modifier,
+    groups: @Composable (entryKey: Any, interactive: Boolean) -> GlasmioPinnedToolbarGroups,
+) {
+    val frame by motion.frame
+    val fromOwnsInput = frame.phase == GlasmioNavigationPhase.Tracking ||
+        frame.phase == GlasmioNavigationPhase.Canceling
+    val ownerMatches = interactiveEntry != null &&
+        interactiveEntry == (if (fromOwnsInput) frame.fromEntryKey else frame.toEntryKey)
+    val sameEntry = frame.fromEntryKey == frame.toEntryKey
+    val source = key(frame.fromEntryKey) { groups(frame.fromEntryKey, (sameEntry || fromOwnsInput) && ownerMatches) }
+    val target = if (frame.fromEntryKey == frame.toEntryKey) source
+        else key(frame.toEntryKey) { groups(frame.toEntryKey, !fromOwnsInput && ownerMatches) }
+    val progress = rememberHeaderProgress(frame)
+    Box(modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.glasmioPageHeaderInsets)
+        .height(54.dp).padding(horizontal = IosPageHorizontalPadding)) {
+        Box(Modifier.align(Alignment.CenterStart)) {
+            PinnedToolbarSide(source.leading, target.leading, fromOwnsInput, ownerMatches, progress, true)
+        }
+        Box(Modifier.align(Alignment.CenterEnd)) {
+            PinnedToolbarSide(source.trailing, target.trailing, fromOwnsInput, ownerMatches, progress, false)
+        }
+    }
+}
+
+@Composable
+private fun PinnedToolbarSide(
+    source: GlasmioPinnedToolbarGroup?, target: GlasmioPinnedToolbarGroup?,
+    fromOwnsInput: Boolean, ownerMatches: Boolean, progress: Float, leading: Boolean,
+) {
+    val shared = source != null && target != null && source.key == target.key && source.visualKey == target.visualKey
+    val layers = pinnedToolbarLayers(source != null, target != null, shared, fromOwnsInput, ownerMatches, progress)
+    val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
+    val scaleMotion = remember { mutableStateOf(true) }
+    LaunchedEffect(Unit) {
+        scaleMotion.value = coroutineContext[androidx.compose.ui.MotionDurationScale]?.scaleFactor != 0f
+    }
+    // Align each endpoint inside the overlap box, not to the maximum-width old endpoint.
+    Box(contentAlignment = if (leading) Alignment.CenterStart else Alignment.CenterEnd) {
+        for (layer in layers) {
+            val group = (if (layer.belongsToSource && (!layer.belongsToTarget || fromOwnsInput)) source else target) ?: continue
+            key(group.key, group.visualKey) {
+                var measured by remember { mutableIntStateOf(-1) }
+                val sourceReporter = source?.onMeasured.takeIf { layer.belongsToSource }
+                val targetReporter = target?.onMeasured.takeIf { layer.belongsToTarget }
+                // Read in composition: a SideEffect-only state read does not subscribe
+                // to a later size change, leaving the tab slot stuck at the old width.
+                val publishedWidth = measured
+                if (publishedWidth >= 0) SideEffect {
+                    sourceReporter?.invoke(publishedWidth)
+                    if (targetReporter !== sourceReporter) targetReporter?.invoke(publishedWidth)
+                }
+                GlasmioToolbarActionGroup(
+                    Modifier.onSizeChanged { measured = it.width }
+                        .graphicsLayer {
+                            alpha = layer.presence
+                            val scale = if (scaleMotion.value) 1.2f - .2f * layer.presence else 1f
+                            scaleX = scale
+                            scaleY = scale
+                            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(
+                                if (leading xor rtl) 0f else 1f, .5f,
+                            )
+                        }
+                        .then(if (layer.interactive) Modifier else Modifier.clearAndSetSemantics { hideFromAccessibility() }),
+                ) { group.content(this, layer.interactive) }
+            }
         }
     }
 }

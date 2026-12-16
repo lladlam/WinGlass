@@ -53,3 +53,12 @@ internal fun portUsesTabFade(from: String, to: String): Boolean {
     if (old.size != 3 || next.size != 3) return false
     return old[0] != next[0] || (from != to && next[1] != "0" && old[1] == next[1])
 }
+
+/** Pinned sidebar order, with the actual destination keys (not display aliases). */
+internal val portSidebarCatalogRoutes = listOf(
+    "Controls", "Navigation", "Lists", "Menus", "Sheets", "Text Editing",
+    "Text Styles and Dynamic Type", "Messages",
+)
+
+internal fun portSidebarMatches(term: String, vararg fields: String): Boolean =
+    fields.any { it.contains(term.trim(), ignoreCase = true) }

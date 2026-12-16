@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -28,11 +29,20 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.State
-import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
+import io.github.lladlam.winglass.scaffold.GlasmioTopNavigationSides
+import io.github.lladlam.winglass.scaffold.LocalGlasmioSharedTopTabs
+import io.github.lladlam.winglass.scaffold.LocalGlasmioSharedTopNavigationSides
 import io.github.lladlam.winglass.scaffold.LocalGlasmioAdaptiveContentOverlay
-import io.github.lladlam.winglass.scaffold.GlasmioPinnedNavigationHeader
+import io.github.lladlam.winglass.scaffold.LocalGlasmioExtendContentUnderSidebar
+import io.github.lladlam.winglass.scaffold.LocalGlasmioAdaptiveSidebarTitle
+import io.github.lladlam.winglass.scaffold.LocalGlasmioAdaptiveSidebarBody
+import io.github.lladlam.winglass.scaffold.GlasmioKeyedPinnedNavigationHeader
+import io.github.lladlam.winglass.scaffold.GlasmioPinnedToolbarGroup
+import io.github.lladlam.winglass.scaffold.GlasmioPinnedToolbarGroups
+import io.github.lladlam.winglass.scaffold.LocalGlasmioExternalPinnedTitle
 import io.github.lladlam.winglass.scaffold.LocalGlasmioExternalPinnedToolbar
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshotFlow
@@ -51,6 +61,8 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlurEffect
@@ -58,10 +70,14 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -72,6 +88,7 @@ import io.github.lladlam.winglass.ProvideGlassDynamicRange
 import io.github.lladlam.winglass.core.GlasmioTheme
 import io.github.lladlam.winglass.core.GlassAppearance
 import io.github.lladlam.winglass.core.IosTypography
+import io.github.lladlam.winglass.core.IosPageHorizontalPadding
 import io.github.lladlam.winglass.core.LocalGlassColors
 import io.github.lladlam.winglass.rememberGlasmioTextStyles
 import io.github.lladlam.winglass.geometry.ContinuousRoundedRectangle
@@ -86,6 +103,7 @@ import androidx.navigation3.runtime.rememberDecoratedNavEntries
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import io.github.lladlam.winglass.scaffold.navigation.GlasmioDecoratedNavDisplay
 import io.github.lladlam.winglass.scaffold.GlasmioNavigationOperation
+import io.github.lladlam.winglass.scaffold.GlasmioNavigationPhase
 import io.github.lladlam.winglass.scaffold.navigation.GlasmioNavHeaderMotion
 import io.github.lladlam.winglass.scaffold.navigation.iosTransitionSpec
 import io.github.lladlam.winglass.scaffold.navigation.iosPopTransitionSpec
@@ -148,7 +166,7 @@ private fun Preferences.savePortPrefs(p: PortDemoPrefs) {
     val navigation = remember { PortCatalogNavigation() }
     val scrollRegistry = remember { PortScrollRegistry() }
     val headerRegistry = remember { PortHeaderActionRegistry<PortCatalogDestination>() }
-    val collapseRegistry = remember { mutableStateMapOf<String, State<Float>>() }
+    val titleWidths = remember { PortSceneTitleWidths() }
     val motion = remember {
         GlasmioNavHeaderMotion(navigation.stack("Home").first().contentKey) { from, to, pop ->
             if (portUsesTabFade(from.toString(), to.toString())) GlasmioNavigationOperation.Tab
@@ -166,6 +184,20 @@ private fun Preferences.savePortPrefs(p: PortDemoPrefs) {
     var searching by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf(TextFieldValue()) }
     var searchAnchor by remember { mutableStateOf<Rect?>(null) }
+    var sidebarQuery by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
+    var sidebarComponentsExpanded by rememberSaveable { mutableStateOf(true) }
+    val sidebarListScroll = rememberScrollState()
+    val sidebarFocus = remember { FocusRequester() }
+    var restoreSidebarFocus by remember { mutableStateOf(false) }
+    var sidebarSearchBounds by remember { mutableStateOf<Rect?>(null) }
+    var sidebarSearchRowBounds by remember { mutableStateOf<Rect?>(null) }
+    fun launchSearch(text: String, source: Rect?, returnFocus: Boolean) {
+        if (searching) return
+        searchAnchor = source
+        query = TextFieldValue(text, selection = TextRange(text.length))
+        restoreSidebarFocus = returnFocus
+        searching = true
+    }
     val searchTransition = rememberGlasmioSearchTransition(searching)
     val selected = navigation.selected
     val currentPage = navigation.stack(selected).last()
@@ -200,18 +232,48 @@ private fun Preferences.savePortPrefs(p: PortDemoPrefs) {
                     }
                 }
                 val headerAvailable = !searching && searchTransition.progress <= .01f
+                val viewport = LocalWindowInfo.current.containerDpSize
+                val fullTabsWidth = if (bottom) 0.dp else
+                    glasmioTopNavigationPreferredWidth(tabs, prefs.separateNavigationItem, viewport.width >= 640.dp)
                 val chrome: @Composable androidx.compose.foundation.layout.BoxScope.(PaddingValues) -> Unit = { padding ->
                     Box(Modifier.fillMaxSize().padding(padding)) {
-                        PortCatalogChrome(navigation, currentPage, motion, headerRegistry, collapseRegistry, headerAvailable)
+                        PortCatalogChrome(navigation, currentPage, motion, headerRegistry, titleWidths, headerAvailable, fullTabsWidth)
                     }
                 }
+                val topSides: @Composable () -> GlasmioTopNavigationSides = {
+                    portTopNavigationSides(currentPage, motion, titleWidths, headerAvailable)
+                }
                 CompositionLocalProvider(
+                    LocalGlasmioSharedTopNavigationSides provides topSides,
                     LocalGlasmioAdaptiveContentOverlay provides chrome,
+                    LocalGlasmioExtendContentUnderSidebar provides true,
+                    LocalGlasmioAdaptiveSidebarTitle provides { Text("Glasmio", style = IosTypography.headline,
+                        modifier = Modifier.padding(start = 12.dp)) },
+                    LocalGlasmioAdaptiveSidebarBody provides { interactive ->
+                        if (interactive && !searching && searchTransition.progress <= .01f && restoreSidebarFocus) {
+                            LaunchedEffect(sidebarFocus) {
+                                androidx.compose.runtime.withFrameNanos { }
+                                if (sidebarFocus.requestFocus()) restoreSidebarFocus = false
+                            }
+                        }
+                        PortAdaptiveSidebarBody(tabs, selected, currentPage.route,
+                            sidebarQuery, { sidebarQuery = it }, sidebarComponentsExpanded,
+                            { sidebarComponentsExpanded = it }, sidebarListScroll, interactive,
+                            searchModifier = Modifier.focusRequester(sidebarFocus),
+                            onSearchFieldPosition = { sidebarSearchBounds = it },
+                            onSearch = { launchSearch(sidebarQuery.text.trim(), sidebarSearchBounds, true) },
+                            onTab = { key ->
+                                if (key == "Search") launchSearch("", sidebarSearchRowBounds, false)
+                                else navigation.select(key)
+                            },
+                            onSearchRowPosition = { sidebarSearchRowBounds = it },
+                            onComponent = open,
+                        )
+                    },
                     LocalGlasmioExternalPinnedToolbar provides true,
-                    LocalCatalogCollapse provides collapseRegistry,
                 ) {
                     GlasmioAdaptiveNavigationScaffold(items = tabs, selected = selected, onSelected = {
-                        if (it == "Search") searching = true else navigation.select(it)
+                        if (it == "Search") launchSearch("", searchAnchor, false) else navigation.select(it)
                     }, modifier = Modifier.onPreviewKeyEvent {
                         if (headerAvailable && it.type == KeyEventType.KeyDown && it.isAltPressed && it.key == Key.DirectionLeft) {
                             navigation.back(); true
@@ -219,7 +281,7 @@ private fun Preferences.savePortPrefs(p: PortDemoPrefs) {
                     }, compact = navigation.compact, separateNavigationItem = prefs.separateNavigationItem,
                         alwaysExpandNavigationBar = prefs.alwaysExpandNavigationBar,
                         onReselect = navigation::select,
-                        onItemBoundsChanged = { key, bounds -> if (key == "Search") searchAnchor = bounds },
+                        onItemBoundsChanged = { key, bounds -> if (key == "Search" && !searching) searchAnchor = bounds },
                         searchTransition = searchTransition,
                         navigationScroll = scrollDriver,
                         foreground = { layout ->
@@ -233,7 +295,7 @@ private fun Preferences.savePortPrefs(p: PortDemoPrefs) {
                                         .padding(insets)) {
                                         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp)) {
                                             PortSearchResults(query.text) { route ->
-                                                searching = false; query = TextFieldValue(); open(route)
+                                                searching = false; restoreSidebarFocus = false; query = TextFieldValue(); open(route)
                                             }
                                         }
                                     }
@@ -245,6 +307,7 @@ private fun Preferences.savePortPrefs(p: PortDemoPrefs) {
                                 val connection = scrollDriver.nestedScrollConnection.takeIf { page == currentPage }
                                 CompositionLocalProvider(
                                     LocalPortScrollBinding provides PortScrollBinding(scrollRegistry, page, connection),
+                                    LocalGlasmioExternalPinnedTitle provides portSceneTitle(page, titleWidths),
                                     LocalPortHeaderActionBinding provides PortHeaderActionBinding(
                                         headerRegistry, page, currentPage, searching || searchTransition.progress > .01f,
                                     ),
@@ -309,43 +372,190 @@ private fun PortCatalogChrome(
     activeDestination: PortCatalogDestination,
     motion: GlasmioNavHeaderMotion,
     headerRegistry: PortHeaderActionRegistry<PortCatalogDestination>,
-    collapse: Map<String, State<Float>>,
+    widths: PortSceneTitleWidths,
     headerAvailable: Boolean,
+    naturalTabsWidth: androidx.compose.ui.unit.Dp,
 ) {
     val direction = LocalLayoutDirection.current
-    GlasmioPinnedNavigationHeader(motion, activeDestination.contentKey.takeIf { headerAvailable }) { key, ownsInput ->
+    val density = LocalDensity.current
+    val sharedTop = LocalGlasmioSharedTopTabs.current
+    val viewport = LocalWindowInfo.current.containerSize.width
+    val frame by motion.frame
+    if (sharedTop && headerAvailable && frame.phase == GlasmioNavigationPhase.Idle) {
+        val full = widths.naturalSides(activeDestination, density.density, density.fontScale, direction)
+        if (full != null) {
+            val fold = with(density) {
+                portNeedsHeaderOverflow(viewport, naturalTabsWidth.roundToPx(), full.first, full.second,
+                    IosPageHorizontalPadding.roundToPx(), 8.dp.roundToPx())
+            }
+            SideEffect { widths.setFolded(activeDestination, fold) }
+        }
+    }
+    GlasmioKeyedPinnedNavigationHeader(motion, activeDestination.contentKey.takeIf { headerAvailable }) { key, ownsInput ->
         val keyText = key.toString()
-        val route = keyText.split('/', limit = 3).last()
-        val title = if (route == "Home") "Glasmio" else route
-        val isRoot = keyText.split('/', limit = 3).getOrNull(1) == "0"
-        val backVisible = !isRoot || route == "Materials"
+        val endpoint = if (ownsInput) activeDestination else widths.entryFor(keyText)
+        val backVisible = portSceneShowsBack(keyText)
         val actions = if (!headerAvailable) null else if (ownsInput) {
             // An earlier instance with the same route/depth must never open a menu.
             headerRegistry.actionsFor(activeDestination, activeDestination, false)
         } else headerRegistry.endpointFor { it.contentKey == keyText }?.second
-        GlasmioTopBar(
-            title, collapseProgressProvider = { collapse[keyText]?.value ?: if (route in portBoundedRoutes) 1f else 0f },
-            navigation = {
-                if (backVisible && headerAvailable) {
-                    GlasmioIconButton(if (direction == LayoutDirection.Rtl) "chevron.right" else "chevron.left",
-                        "Back", onClick = { navigation.back(activeDestination) }, enabled = ownsInput)
+        val folded = sharedTop && endpoint?.let {
+            widths.isFolded(it, density.density, density.fontScale, direction)
+        } == true
+        fun measure(leading: Boolean, width: Int) {
+            if (endpoint != null && headerAvailable) {
+                widths.measure(endpoint, leading, width, density.density, density.fontScale, direction)
+            }
+        }
+        val icon = if (direction == LayoutDirection.Rtl) "chevron.right" else "chevron.left"
+        GlasmioPinnedToolbarGroups(
+            leading = if (backVisible && headerAvailable) GlasmioPinnedToolbarGroup(
+                key = "navigation.back", visualKey = icon, onMeasured = { measure(true, it) },
+            ) { interactive ->
+                GlasmioIconButton(icon, "Back", { navigation.back(activeDestination) }, enabled = interactive)
+            } else null,
+            trailing = actions?.let { content ->
+                GlasmioPinnedToolbarGroup(
+                    key = "primary", visualKey = endpoint?.let(::PortSceneIdentity) ?: keyText,
+                    onMeasured = { measure(false, it) },
+                ) { interactive ->
+                    val report: ((Int) -> Unit)? = if (folded || endpoint == null) null else { width ->
+                        widths.recordNatural(endpoint, width, density.density, density.fontScale, direction)
+                    }
+                    CompositionLocalProvider(LocalPortHeaderFolded provides folded,
+                        LocalGlasmioToolbarNaturalWidth provides report) { content(interactive) }
                 }
             },
-            actions = { actions?.invoke(this, ownsInput) },
         )
     }
 }
 
-private val portBoundedRoutes = setOf("Materials", "Lists", "Menus", "Text Editing", "Messages", "Liquid Glass")
-private val LocalCatalogCollapse = compositionLocalOf<MutableMap<String, State<Float>>?> { null }
+private val portActionRoutes = setOf("Lists", "Menus")
+internal fun portSceneShowsBack(contentKey: String): Boolean {
+    val path = contentKey.split('/', limit = 3)
+    return path.getOrNull(1) != "0" || path.last() == "Materials"
+}
+
+internal class PortSceneIdentity(private val entry: PortCatalogDestination) {
+    override fun equals(other: Any?) = other is PortSceneIdentity && other.entry === entry
+    override fun hashCode() = System.identityHashCode(entry)
+}
+
+internal class PortSceneTitleWidths {
+    private data class Measure(val width: Int, val density: Float, val fontScale: Float, val direction: LayoutDirection)
+    private data class EntryWidths(
+        val entry: PortCatalogDestination, val leading: Measure? = null, val trailing: Measure? = null,
+        val naturalTrailing: Measure? = null, val folded: Boolean = false,
+    )
+    private val entries = mutableStateMapOf<PortSceneIdentity, EntryWidths>()
+
+    fun mount(page: PortCatalogDestination) {
+        val identity = PortSceneIdentity(page)
+        if (identity !in entries) entries[identity] = EntryWidths(page)
+    }
+
+    fun unmount(page: PortCatalogDestination) { entries.remove(PortSceneIdentity(page)) }
+
+    fun entryFor(key: String): PortCatalogDestination? = entries.values
+        .singleOrNull { it.entry.contentKey == key }?.entry
+
+    fun measure(page: PortCatalogDestination, leading: Boolean, width: Int, density: Float, fontScale: Float, direction: LayoutDirection) {
+        val k = PortSceneIdentity(page)
+        val old = entries[k] ?: return
+        val value = Measure(width, density, fontScale, direction)
+        val next = if (leading) old.copy(leading = value) else old.copy(trailing = value)
+        if (next != old) entries[k] = next
+    }
+
+    fun recordNatural(page: PortCatalogDestination, width: Int, density: Float, fontScale: Float, direction: LayoutDirection) {
+        if (width <= 0) return
+        val key = PortSceneIdentity(page)
+        val old = entries[key] ?: return
+        val value = Measure(width, density, fontScale, direction)
+        if (value != old.naturalTrailing) entries[key] = old.copy(naturalTrailing = value)
+    }
+
+    fun setFolded(page: PortCatalogDestination, folded: Boolean) {
+        val key = PortSceneIdentity(page)
+        val old = entries[key] ?: return
+        if (old.folded != folded) entries[key] = old.copy(folded = folded)
+    }
+
+    fun naturalSides(page: PortCatalogDestination, density: Float, fontScale: Float, direction: LayoutDirection): Pair<Int, Int>? {
+        val state = entries[PortSceneIdentity(page)]
+        fun Measure?.valid() = this?.takeIf { it.density == density && it.fontScale == fontScale && it.direction == direction }?.width
+        val leading = if (portSceneShowsBack(page.contentKey)) state?.leading.valid()?.takeIf { it > 0 } ?: return null else 0
+        val trailing = if (page.route in portActionRoutes) state?.naturalTrailing.valid() ?: return null else 0
+        return leading to trailing
+    }
+
+    fun isFolded(page: PortCatalogDestination, density: Float, fontScale: Float, direction: LayoutDirection): Boolean =
+        entries[PortSceneIdentity(page)]?.folded == true && naturalSides(page, density, fontScale, direction) != null
+
+    // Do not reserve an unrelated earlier page's width. Until the first live
+    // endpoint measure arrives, keep a conservative opening for the transitioning controls.
+    fun endpointSides(key: String, page: PortCatalogDestination?, density: Float, fontScale: Float,
+        direction: LayoutDirection): Pair<Int, Int> {
+        val state = page?.let { entries[PortSceneIdentity(it)] }
+        fun Measure?.valid() = this?.takeIf { it.density == density && it.fontScale == fontScale && it.direction == direction }?.width
+        val leading = if (portSceneShowsBack(key)) state?.leading.valid() ?: kotlin.math.ceil(52 * density).toInt() else 0
+        val trailing = if (key.substringAfterLast('/') in portActionRoutes) state?.trailing.valid()
+            ?: kotlin.math.ceil(190 * density * maxOf(1f, fontScale)).toInt() else 0
+        return leading to trailing
+    }
+
+    fun sides(page: PortCatalogDestination, density: Float, fontScale: Float, direction: LayoutDirection): Pair<Int, Int>? {
+        val state = entries[PortSceneIdentity(page)]
+        fun Measure?.valid() = this?.takeIf { it.density == density && it.fontScale == fontScale && it.direction == direction }?.width
+        val leading = if (portSceneShowsBack(page.contentKey)) state?.leading.valid() ?: return null else 0
+        val trailing = if (page.route in portActionRoutes) state?.trailing.valid() ?: return null else 0
+        return leading to trailing
+    }
+}
+
+internal fun portNeedsHeaderOverflow(viewport: Int, tabs: Int, leading: Int, trailing: Int, margin: Int, gap: Int): Boolean {
+    if (trailing <= 0) return false
+    val safe = viewport - 2 * margin - leading - trailing - gap * (if (leading > 0) 2 else 1)
+    return tabs > safe
+}
 
 @Composable
-private fun PublishCatalogCollapse(state: State<Float>) {
-    val registry = LocalCatalogCollapse.current
-    val key = LocalPortHeaderActionBinding.current?.page?.contentKey
-    if (registry != null && key != null) DisposableEffect(registry, key, state) {
-        registry[key] = state
-        onDispose { if (registry[key] === state) registry.remove(key) }
+private fun portTopNavigationSides(
+    page: PortCatalogDestination,
+    motion: GlasmioNavHeaderMotion,
+    widths: PortSceneTitleWidths,
+    available: Boolean,
+): GlasmioTopNavigationSides {
+    val density = LocalDensity.current
+    val direction = LocalLayoutDirection.current
+    val frame by motion.frame
+    fun measure(key: String): Pair<Int, Int> {
+        val endpoint = if (key == page.contentKey) page else widths.entryFor(key)
+        return widths.endpointSides(key, endpoint, density.density, density.fontScale, direction)
+    }
+    if (!available) return GlasmioTopNavigationSides(0.dp, 0.dp)
+    val source = measure(frame.fromEntryKey.toString())
+    val target = measure(frame.toEntryKey.toString())
+    return with(density) {
+        GlasmioTopNavigationSides(maxOf(source.first, target.first).toDp(), maxOf(source.second, target.second).toDp())
+    }
+}
+
+@Composable
+private fun portSceneTitle(
+    page: PortCatalogDestination,
+    widths: PortSceneTitleWidths,
+): @Composable (String, String?, () -> Float, Modifier) -> Unit {
+    val identity = PortSceneIdentity(page)
+    DisposableEffect(widths, identity) {
+        widths.mount(page)
+        onDispose { widths.unmount(page) }
+    }
+    return { title, subtitle, collapse, modifier ->
+        val density = LocalDensity.current
+        val direction = LocalLayoutDirection.current
+        val sides = widths.sides(page, density.density, density.fontScale, direction)
+        if (sides != null && !LocalGlasmioSharedTopTabs.current) GlasmioSceneToolbarTitle(title, subtitle, collapse, sides.first, sides.second, modifier)
     }
 }
 
@@ -405,7 +615,6 @@ private fun PublishCatalogCollapse(state: State<Float>) {
 ) {
     val scroll = rememberScrollState()
     val collapse = rememberGlasmioHeaderCollapseState(scroll)
-    PublishCatalogCollapse(collapse)
     val edge = rememberGlasmioHeaderScrollEdgeState(scroll)
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     GlasmioPinnedPage(title, scrollBarState = scroll, onNavigateBack = onBack,
@@ -489,6 +698,48 @@ private fun PublishCatalogCollapse(state: State<Float>) {
                     repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
+        }
+    }
+}
+
+@Composable private fun ColumnScope.PortAdaptiveSidebarBody(
+    tabs: List<GlasmioTabItem<String>>, selected: String, currentRoute: String,
+    term: TextFieldValue, onTerm: (TextFieldValue) -> Unit, expanded: Boolean, onExpanded: (Boolean) -> Unit,
+    scroll: ScrollState, interactive: Boolean, searchModifier: Modifier, onSearchFieldPosition: (Rect) -> Unit,
+    onSearch: () -> Unit, onTab: (String) -> Unit, onSearchRowPosition: (Rect) -> Unit,
+    onComponent: (String) -> Unit,
+) {
+    val colors = LocalGlassColors.current
+    val normalized = term.text.trim()
+    val visibleTabs = tabs.filter { it.label.contains(normalized, ignoreCase = true) }
+    val matches = portSidebarCatalogRoutes.mapNotNull { route -> portCatalogEntries.firstOrNull { it.route == route } }
+        .filter { portSidebarMatches(normalized, it.route, it.title, it.subtitle) }
+    GlasmioSidebarSearchField(term, onTerm, onSearch = onSearch.takeIf { interactive },
+        placeholder = "Search Components", inputModifier = searchModifier, enabled = interactive, onBounds = onSearchFieldPosition)
+    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll, enabled = interactive)) {
+        visibleTabs.forEach { tab ->
+            key(tab.key) {
+                GlasmioSidebarRow(title = tab.label, selected = tab.key == selected,
+                    onClick = if (interactive) ({ onTab(tab.key) }) else null,
+                    modifier = if (tab.key == "Search") Modifier.onGloballyPositioned {
+                        if (interactive) onSearchRowPosition(it.boundsInWindow())
+                    } else Modifier,
+                    leading = { SfIcon(tab.symbol, null, size = 20.dp, tint = colors.accent) })
+            }
+        }
+        if (matches.isNotEmpty() || normalized.isEmpty()) {
+            GlasmioSidebarSectionHeader("Components", expanded, onExpanded.takeIf { interactive }, showsDisclosure = true)
+            if (expanded) matches.forEach { entry ->
+                key(entry.route) {
+                    GlasmioSidebarRow(title = entry.route, selected = currentRoute == entry.route,
+                        onClick = if (interactive) ({ onComponent(entry.route) }) else null,
+                        leading = { SfIcon(SfSymbol.Layers, null, size = 20.dp, tint = colors.accent) })
+                }
+            }
+        }
+        if (visibleTabs.isEmpty() && matches.isEmpty()) {
+            Text("No matching components", Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                color = colors.secondaryContent, style = IosTypography.subheadline)
         }
     }
 }

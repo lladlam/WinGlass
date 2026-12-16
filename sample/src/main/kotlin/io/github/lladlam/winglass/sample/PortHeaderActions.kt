@@ -48,6 +48,7 @@ private class PortHeaderIdentity(private val page: PortCatalogDestination) {
     override fun hashCode() = System.identityHashCode(page)
 }
 
+internal val LocalPortHeaderFolded = compositionLocalOf { false }
 internal val LocalPortHeaderActionBinding = compositionLocalOf<PortHeaderActionBinding?> { null }
 
 /** Register one action row without moving the page's state or coroutine lifetime into the bar. */

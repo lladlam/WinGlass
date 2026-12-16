@@ -82,6 +82,7 @@ internal fun DesktopToolbarContactHost(
     DisposableEffect(group) { onDispose { group.clear() } }
     val frame = backdrop.frame
     val participating = enabled && !appearance.reduceTransparency && frame != null
+    val pulse = remember { DesktopToolbarPulse() }.takeIf { participating && !bottom }
     Box(modifier.onGloballyPositioned {
         group.host = it
         group.bottomLens?.materialCoordinates = it
@@ -99,7 +100,11 @@ internal fun DesktopToolbarContactHost(
                 }
                 val runs = if (bottom) bottomContactRuns(group.geometry(), smoothing) else group.groups(8.dp.toPx())
                 for (run in runs) {
-                    val p = navigationGlassGeometryProfile(run.minOf { it.height } / density, NavigationGlassMaterial.RegularSmall)
+                    val thickness = run.minOf { it.height }
+                    val pose = pulse?.pose((run.maxOf { it.right } - run.minOf { it.left }) / density, thickness / density)
+                        ?: DesktopToolbarContour()
+                    val rim = desktopToolbarPulseRects(run, pose, density, layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl)
+                    val p = navigationGlassGeometryProfile(thickness / density, NavigationGlassMaterial.RegularSmall)
                     val dark = colors.isDark
                     val strength = if (appearance.usesRefraction) -p.innerAmount * density else 0f
                     val optics = DesktopOptics(p.innerHeight * density, strength, p.outerHeight * density,
@@ -110,7 +115,7 @@ internal fun DesktopToolbarContactHost(
                         if (dark) .4f else 0f, dark, false)
                     drawGlass(sampled, source, host, 0f, 0f, 0f, regularGlassDiffusionFaceFill(dark, diffusion),
                         optics = optics, allowOuterStroke = true, frame = frame,
-                        toolbar = DesktopToolbarUnion(run, if (run.size > 1) smoothing else 0f))
+                        toolbar = DesktopToolbarUnion(rim, if (rim.size > 1) smoothing else 0f))
                 }
             }
         }
@@ -124,7 +129,11 @@ internal fun DesktopToolbarContactHost(
         drawContent()
     }) {
         if (bottom) CompositionLocalProvider(LocalDesktopBottomContact provides group.takeIf { participating }, content = content)
-        else CompositionLocalProvider(LocalDesktopToolbarGroup provides group.takeIf { participating }, content = content)
+        else CompositionLocalProvider(
+            LocalDesktopToolbarGroup provides group.takeIf { participating },
+            LocalDesktopToolbarPulse provides pulse,
+            content = content,
+        )
     }
 }
 

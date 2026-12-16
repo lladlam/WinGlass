@@ -131,7 +131,7 @@ fun GlassControlLens(
     backdrop: Backdrop = LocalGlassBackdrop.current,
     restingColor: Color = Color.Transparent,
     content: @Composable BoxScope.() -> Unit,
-) = desktopGlassControlLens(style, lift, modifier, backdrop, restingColor, null, content)
+) = desktopGlassControlLens(style, lift, modifier, backdrop, restingColor, null, content = content)
 
 @Composable
 internal fun desktopGlassControlLens(
@@ -141,6 +141,7 @@ internal fun desktopGlassControlLens(
     backdrop: Backdrop,
     restingColor: Color,
     bottomSources: DesktopBottomLensSources?,
+    liftedLabels: Backdrop? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val source = remember { DesktopControlLensSource() }
@@ -167,6 +168,7 @@ internal fun desktopGlassControlLens(
             spec = DesktopMaterialSpec(NavigationGlassMaterial.Clear, colors.isDark,
                 appearance.resolvedGlassDiffusion, false, style, lift),
             bottomSources = bottomSources,
+            liftedLabels = liftedLabels,
             content = content,
         )
     }

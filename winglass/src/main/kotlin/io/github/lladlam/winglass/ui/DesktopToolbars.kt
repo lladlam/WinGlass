@@ -35,6 +35,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -163,6 +164,54 @@ fun GlasmioToolbarActionHost(
         separation = { separationProgress ?: progress }, content = content)
 }
 
+/** Measured action-group width in the current toolbar's physical pixels. */
+val LocalGlasmioToolbarMeasureSide = staticCompositionLocalOf<((leading: Boolean, width: Int) -> Unit)?> { null }
+
+@Composable
+fun GlasmioSceneToolbarTitle(
+    title: String,
+    subtitle: String?,
+    collapse: () -> Float,
+    leadingWidth: Int,
+    trailingWidth: Int,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalGlassColors.current
+    val density = LocalDensity.current
+    val leading = with(density) { leadingWidth.toDp() } + if (leadingWidth > 0) 8.dp else 0.dp
+    val trailing = with(density) { trailingWidth.toDp() } + if (trailingWidth > 0) 8.dp else 0.dp
+    val textMeasurer = rememberTextMeasurer()
+    val titleStyle = IosTypography.headline
+    val subtitleStyle = IosTypography.caption
+    val atStart = leadingWidth == 0
+    BoxWithConstraints(modifier.fillMaxWidth().height(54.dp).padding(horizontal = IosPageHorizontalPadding)) {
+        val inner = maxWidth
+        val safeStart = leading.coerceAtMost(inner)
+        val safeEnd = trailing.coerceAtMost((inner - safeStart).coerceAtLeast(0.dp))
+        if (inner - safeStart - safeEnd <= 0.dp) return@BoxWithConstraints
+        Column(Modifier.align(Alignment.Center).fillMaxWidth().graphicsLayer {
+            alpha = collapse().coerceIn(0f, 1f)
+        }) {
+            fun fits(text: String, style: TextStyle): Boolean = with(density) {
+                val width = textMeasurer.measure(AnnotatedString(text), style, maxLines = 1, softWrap = false).size.width
+                desktopToolbarFitsCentered(inner.toPx(), width, safeStart.toPx(), safeEnd.toPx())
+            }
+            fun widthFor(squeezed: Boolean) = if (atStart || squeezed)
+                Modifier.fillMaxWidth().padding(start = safeStart, end = safeEnd) else Modifier.fillMaxWidth()
+            fun alignText(squeezed: Boolean) = if (atStart) TextAlign.Start
+                else if (squeezed) TextAlign.End else TextAlign.Center
+            val titleSqueezed = !atStart && !fits(title, titleStyle)
+            GlasmioToolbarTitle(title, titleStyle, widthFor(titleSqueezed), color = colors.content,
+                textAlign = alignText(titleSqueezed))
+            subtitle?.let {
+                val subtitleSqueezed = !atStart && !fits(it, subtitleStyle)
+                GlasmioToolbarTitle(it, subtitleStyle, widthFor(subtitleSqueezed), color = colors.secondaryContent,
+                    textAlign = alignText(subtitleSqueezed))
+            }
+        }
+    }
+}
+
 @Composable
 internal fun DesktopTopToolbar(
     title: String,
@@ -177,6 +226,7 @@ internal fun DesktopTopToolbar(
     actions: @Composable RowScope.() -> Unit,
 ) {
     val colors = LocalGlassColors.current
+    val sideMeasure = LocalGlasmioToolbarMeasureSide.current
     CompositionLocalProvider(LocalContentColor provides colors.content) {
         when (style) {
             GlasmioTopBarStyle.LargeTitle ->
@@ -222,7 +272,7 @@ internal fun DesktopTopToolbar(
                     val squeezeTitle = !startsLeading && !fits(titleW)
                     val squeezeSubtitle = !startsLeading && subtitleW?.let { !fits(it) } == true
                     val safe = Modifier.fillMaxWidth().padding(start = leadingGap, end = trailingGap)
-                    GlasmioToolbarActionGroup(Modifier.align(Alignment.CenterStart).onSizeChanged { leading = it.width },
+                    GlasmioToolbarActionGroup(Modifier.align(Alignment.CenterStart).onSizeChanged { leading = it.width; sideMeasure?.invoke(true, it.width) },
                         style = navigationStyle, content = navigation)
                     Column(
                         Modifier.align(if (startsLeading) Alignment.CenterStart else Alignment.Center).fillMaxWidth()
@@ -251,7 +301,7 @@ internal fun DesktopTopToolbar(
                                 maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = textAlignment(squeezeSubtitle))
                         }
                     }
-                    GlasmioToolbarActionGroup(Modifier.align(Alignment.CenterEnd).onSizeChanged { trailing = it.width },
+                    GlasmioToolbarActionGroup(Modifier.align(Alignment.CenterEnd).onSizeChanged { trailing = it.width; sideMeasure?.invoke(false, it.width) },
                         actionsStyle, separation, actions)
                 }
             }

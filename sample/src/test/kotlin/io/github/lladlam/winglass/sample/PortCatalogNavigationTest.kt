@@ -51,4 +51,24 @@ class PortCatalogNavigationTest {
         nav.back()
         assertEquals(entry, nav.visibleTabEntries().last())
     }
+
+    @Test fun sidebarUsesRealRoutesInPinnedOrder() {
+        assertEquals(listOf("Controls", "Navigation", "Lists", "Menus", "Sheets", "Text Editing",
+            "Text Styles and Dynamic Type", "Messages"), portSidebarCatalogRoutes)
+        val nav = PortCatalogNavigation()
+        nav.select("Materials")
+        for (route in portSidebarCatalogRoutes) {
+            nav.push(route)
+            assertEquals(route, nav.stack("Materials").last().route)
+            nav.back()
+            assertEquals("Materials", nav.stack("Materials").last().route)
+        }
+    }
+
+    @Test fun sidebarFilterFindsRouteAndDisplayAliasWithoutChangingTheDestinationKey() {
+        assertTrue(portSidebarMatches("  TYPOgraphy ", "Text Styles and Dynamic Type", "Typography"))
+        assertTrue(portSidebarMatches("dynamic type", "Text Styles and Dynamic Type", "Typography"))
+        assertTrue(portSidebarMatches("", "Messages"))
+        assertFalse(portSidebarMatches("Unknown", "Messages", "Bubbles and reactions"))
+    }
 }

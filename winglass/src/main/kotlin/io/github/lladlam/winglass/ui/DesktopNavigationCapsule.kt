@@ -1,7 +1,10 @@
 package io.github.lladlam.winglass.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clipToBounds
@@ -24,9 +27,14 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Dp
+import io.github.lladlam.winglass.core.LocalGlassDimensions
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import io.github.lladlam.winglass.core.GlasmioTheme
@@ -34,9 +42,54 @@ import io.github.lladlam.winglass.core.IosTypography
 import io.github.lladlam.winglass.core.glasmioString
 import io.github.lladlam.winglass.glass.*
 import io.github.lladlam.winglass.glass.render.Backdrop
+import io.github.lladlam.winglass.glass.render.backdrops.rememberCombinedBackdrop
 import io.github.lladlam.winglass.icons.SfIcon
 import kotlin.math.abs
 import kotlin.math.roundToInt
+
+private val topTabPadding = 10.dp
+private val tabLabelGap = 6.dp
+private val tabCellGap = 2.dp
+private val tabCapsulePadding = 4.dp
+private val fullMinTabWidth = 58.dp
+private val topSidebarActionWidth = 54.dp
+internal val LocalDesktopTopTabPadding = staticCompositionLocalOf { topTabPadding }
+internal val LocalDesktopTopTabOptics = staticCompositionLocalOf { false }
+
+/** Natural width even when the live navigation capsule has to scroll. */
+@Composable
+fun glasmioTopNavigationPreferredWidth(
+    items: List<GlasmioTabItem<*>>,
+    separateTrailing: Boolean,
+    sidebarButton: Boolean,
+): Dp = desktopTopNavigationPreferredWidth(items, separateTrailing, sidebarButton, insideSidebar = false)
+
+@Composable
+internal fun desktopTopNavigationPreferredWidth(
+    items: List<GlasmioTabItem<*>>,
+    separateTrailing: Boolean,
+    sidebarButton: Boolean,
+    insideSidebar: Boolean,
+): Dp {
+    val density = LocalDensity.current
+    val measure = rememberTextMeasurer()
+    val iconSize = LocalGlassDimensions.current.iconButtonSize
+    val separate = separateTrailing && items.size > 1
+    val cells = if (separate) items.dropLast(1) else items
+    val extras = (if (separate) 1 else 0) + (if (sidebarButton && !insideSidebar) 1 else 0)
+    val leadingSlot = sidebarButton && insideSidebar
+    return with(density) {
+        val gap = tabLabelGap.roundToPx()
+        val icon = GlasmioNavigationBarStyle.Horizontal.iconSize.roundToPx()
+        val padding = 2 * topTabPadding.roundToPx()
+        val row = cells.sumOf { item -> maxOf(fullMinTabWidth.roundToPx(), icon + gap + padding +
+            measure.measure(AnnotatedString(item.label), IosTypography.caption, maxLines = 1).size.width) }
+        val count = cells.size + if (leadingSlot) 1 else 0
+        (row + (if (leadingSlot) topSidebarActionWidth.roundToPx() else 0) +
+            (count - 1).coerceAtLeast(0) * tabCellGap.roundToPx() +
+            2 * tabCapsulePadding.roundToPx() + extras * (iconSize.roundToPx() + 8.dp.roundToPx())).toDp()
+    }
+}
 
 @Composable
 internal fun <T> DesktopNavigationCapsule(
@@ -55,9 +108,19 @@ internal fun <T> DesktopNavigationCapsule(
     morphProgress: State<Float>? = null,
     compactItemKey: T? = null,
     onExpand: (() -> Unit)? = null,
+    interactive: Boolean = true,
+    leadingSidebarAction: (() -> Unit)? = null,
 ) {
     val colors = GlasmioTheme.colors
     val appearance = GlasmioTheme.appearance
+    val isAdaptiveTop = LocalDesktopTopTabOptics.current
+    val hasSidebarAction = leadingSidebarAction != null && isAdaptiveTop && morphProgress == null
+    val tabsInset = if (hasSidebarAction) topSidebarActionWidth + tabCellGap else 0.dp
+    val tabsInsetPx = with(LocalDensity.current) { tabsInset.toPx() }
+    val ltr = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Ltr
+    val rejectSidebarRelease by rememberUpdatedState<(Float, Int) -> Boolean> { x, width ->
+        hasSidebarAction && isTopSidebarSlot(x, width, tabsInsetPx, ltr)
+    }
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val height = style.surfaceHeight - 8.dp
@@ -68,6 +131,16 @@ internal fun <T> DesktopNavigationCapsule(
     val compactOwnsInput = morphProgress != null && bottomCompactOwnsInput(morph)
     val compactDescription = items.firstOrNull { it.key == compactTarget }?.contentDescription
     val showNonselected = if (morphProgress == null) 1f else (1f - morph / .70f).coerceIn(0f, 1f)
+    val shellPointer = remember { TopTabShellPointer() }
+    var outerWidth by remember { mutableIntStateOf(0) }
+    val drivesTopShell = isAdaptiveTop && interactive && drawSurface && appearance.usesRefraction
+    val shellVisual = if (drivesTopShell) {
+        DisposableEffect(shellPointer) { onDispose { shellPointer.onPress(null) } }
+        rememberTopTabShellVisual(shellPointer, outerWidth, with(density) { tabCapsulePadding.toPx() })
+    } else null
+    val topPress: ((Offset?) -> Unit)? = remember(drivesTopShell, shellPointer) {
+        if (drivesTopShell) shellPointer::onPress else null
+    }
     val currentItems by rememberUpdatedState(visibleItems)
     val currentSelected by rememberUpdatedState(selected)
     val currentOnSelected by rememberUpdatedState(onSelected)
@@ -87,10 +160,10 @@ internal fun <T> DesktopNavigationCapsule(
         .mapNotNull { item -> frames[item.key]?.let { item to it } }
         .minByOrNull { (_, frame) -> abs(frame.center.x - x) }
         ?.first
-    val motion = remember(scope, density.density, heightPx) {
+    val motion = remember(scope, density.density, heightPx, isAdaptiveTop) {
         var dragAnchor = 0f
         NavigationTabMotion(
-            animationScope = scope, isTopBar = false, density = density.density,
+            animationScope = scope, isTopBar = isAdaptiveTop, density = density.density,
             initialCenterPx = selectedFrame?.center?.x ?: 0f,
             initialWidthPx = selectedFrame?.width ?: 1f,
             heightPx = heightPx, dragCoordinateSpace = { coordinates },
@@ -98,7 +171,7 @@ internal fun <T> DesktopNavigationCapsule(
                 dragAnchor = (position.x - centerPx).coerceIn(-widthPx / 2f, widthPx / 2f)
             },
             onDragStopped = { position, isTap ->
-                val target = targetAt(position.x)
+                val target = if (rejectSidebarRelease(position.x, inputWidth)) null else targetAt(position.x)
                 if (target != null) {
                     frames[target.key]?.let { moveTo(it.center.x, it.width) }
                     if (target.key != currentSelected) currentOnSelected(target.key)
@@ -106,10 +179,11 @@ internal fun <T> DesktopNavigationCapsule(
                     // cell's semantic click. Forward a reselect here only for an actual
                     // tap in the selected cell, never a drag returning to that cell.
                     else if (isTap && frames[target.key]?.contains(position) == true) currentReselect?.invoke(target.key)
-                }
+                } else frames[currentSelected]?.let { moveTo(it.center.x, it.width) }
             },
             onDragCancelled = { frames[currentSelected]?.let { moveTo(it.center.x, it.width) } },
             onDrag = { position, _ ->
+                shellPointer.move(position.x)
                 val min = currentItems.minOfOrNull { frames[it.key]?.center?.x ?: centerPx } ?: centerPx
                 val max = currentItems.maxOfOrNull { frames[it.key]?.center?.x ?: centerPx } ?: centerPx
                 val center = (position.x - dragAnchor).coerceIn(min, max)
@@ -141,8 +215,17 @@ internal fun <T> DesktopNavigationCapsule(
     val canTrack: (Offset) -> Boolean = remember(motion) {
         { pos -> frames[currentSelected]?.contains(pos) == true }
     }
-    val showLift = initialized && appearance.usesRefraction && motion.pressProgress > 0f && morph < .05f
-    val coating = colors.accent.copy(alpha = .17f * (1f - morph / .72f).coerceIn(0f, 1f))
+    LaunchedEffect(isAdaptiveTop, interactive, motion) {
+        if (isAdaptiveTop && !interactive) motion.cancelPress()
+    }
+    val showLift = initialized && appearance.usesRefraction && motion.pressProgress > 0f && morph < .05f &&
+        (!isAdaptiveTop || interactive)
+    val coating = if (isAdaptiveTop) colors.content.copy(alpha = .10f)
+        else colors.accent.copy(alpha = .17f * (1f - morph / .72f).coerceIn(0f, 1f))
+    val ownsTopTrack = isAdaptiveTop && drawSurface && interactive && appearance.usesRefraction
+    val trackPlane = if (ownsTopTrack) rememberDesktopRasterPlane("TOP_TAB_TRACK", showLift) else null
+    val labelsPlane = if (ownsTopTrack) rememberDesktopRasterPlane("TOP_TAB_LABELS", showLift) else null
+    val trackSource = if (trackPlane != null) rememberCombinedBackdrop(backdrop, trackPlane) else backdrop
     val owner = LocalDesktopBottomContact.current?.takeIf { drawSurface && it.backdrop === backdrop }
     val bottomSources = owner?.bottomLens?.takeIf { showLift && selectedFrame != null && inputWidth > 0 }
     if (bottomSources != null) {
@@ -155,11 +238,11 @@ internal fun <T> DesktopNavigationCapsule(
     val distribute = distributePortraitItems && style == GlasmioNavigationBarStyle.Portrait
     val capsule: @Composable BoxScope.() -> Unit = {
         BoxWithConstraints(
-            Modifier.padding(4.dp)
+            Modifier.padding(tabCapsulePadding)
                 .then(when {
                     morphProgress != null -> Modifier.fillMaxSize().then(if (morph > .05f) Modifier.clipToBounds() else Modifier)
                     distribute -> Modifier.fillMaxWidth()
-                    else -> Modifier.horizontalScroll(rememberScrollState())
+                    else -> Modifier.horizontalScroll(rememberScrollState(), enabled = interactive)
                 })
                 .then(if (compactOwnsInput) Modifier else Modifier.selectableGroup())
                 .onGloballyPositioned { host ->
@@ -193,13 +276,13 @@ internal fun <T> DesktopNavigationCapsule(
                             onDispose { cellCoordinates.remove(item.key); frames.remove(item.key) }
                         }
                         val keepsIcon = item.key == compactTarget
-                        val exposed = !compactOwnsInput && (keepsIcon || showNonselected > .03f)
+                        val exposed = interactive && !compactOwnsInput && (keepsIcon || showNonselected > .03f)
                         val tabInput = if (exposed) Modifier.semantics { contentDescription = item.contentDescription }
                             .selectable(chosen, interactionSource = null, indication = null, role = Role.Tab,
                                 onClick = { onActivate(item.key) })
                         else Modifier.clearAndSetSemantics { hideFromAccessibility() }
                         val dimensions = if (morphProgress == null)
-                            Modifier.widthIn(min = minOf(slot, if (compact) 44.dp else 58.dp), max = slot).heightIn(min = height)
+                            Modifier.widthIn(min = minOf(slot, if (compact) 44.dp else fullMinTabWidth), max = slot).heightIn(min = height)
                         else Modifier
                         Box(
                             dimensions
@@ -220,11 +303,15 @@ internal fun <T> DesktopNavigationCapsule(
                 }
             }
             if (morphProgress == null) {
+                val row = if (distribute) Modifier.fillMaxWidth() else Modifier
                 Row(
-                    modifier = if (distribute) Modifier.fillMaxWidth() else Modifier,
+                    modifier = if (showLift && labelsPlane != null) row.desktopRasterPlane(labelsPlane) else row,
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = if (distribute) Arrangement.SpaceBetween else Arrangement.spacedBy(2.dp),
-                ) { tabCells() }
+                    horizontalArrangement = if (distribute) Arrangement.SpaceBetween else Arrangement.spacedBy(tabCellGap),
+                ) {
+                    if (hasSidebarAction) TopSidebarAction(height, interactive, checkNotNull(leadingSidebarAction))
+                    tabCells()
+                }
             } else {
                 Layout(content = tabCells, modifier = Modifier.fillMaxSize()) { measurables, constraints ->
                     val width = constraints.maxWidth
@@ -257,10 +344,11 @@ internal fun <T> DesktopNavigationCapsule(
                     motion.pressProgress,
                     indicator.desktopControlLensGeometry(NativeControlLensStyle.TabBarIndicator, { motion.pressProgress })
                         .clearAndSetSemantics { },
-                    backdrop, coating, bottomSources,
+                    trackSource, coating, bottomSources, liftedLabels = labelsPlane,
                 ) {
-                    // Crop the same width/position-scanned label plane to the animated viewport.
-                    Box(Modifier.layout { measurable, constraints ->
+                    // The adaptive top lens samples the real label row with an external
+                    // guard band. Legacy/bottom navigation keeps its existing crop.
+                    if (labelsPlane == null) Box(Modifier.layout { measurable, constraints ->
                         val child = measurable.measure(Constraints.fixed(inputWidth, constraints.maxHeight))
                         layout(constraints.maxWidth, constraints.maxHeight) {
                             child.place((constraints.maxWidth / 2f - motion.centerPx).roundToInt(), 0)
@@ -280,19 +368,67 @@ internal fun <T> DesktopNavigationCapsule(
                     }
                 }
             }
-            if (!compactOwnsInput && selectedFrame != null) {
-                Box(Modifier.matchParentSize().then(motion.gestureModifier(canTrackFrom = canTrack)))
+            if (interactive && !compactOwnsInput && selectedFrame != null) {
+                Box(Modifier.matchParentSize().padding(start = tabsInset)
+                    .then(motion.gestureModifier(canTrackFrom = canTrack, onPressChange = topPress)))
             }
         }
     }
     val expandLabel = glasmioString("expand")
-    val outer = if (compactOwnsInput && onExpand != null) modifier.semantics {
+    val outer = if (interactive && compactOwnsInput && onExpand != null) modifier.semantics {
         contentDescription = "$expandLabel: ${compactDescription.orEmpty()}"
     }.clickable(role = Role.Button, onClick = onExpand) else modifier
     when {
         owner != null -> Box(outer.bottomContactMember(owner), content = capsule)
+        trackPlane != null -> Box(outer.onSizeChanged { outerWidth = it.width }
+            .then(if (shellVisual != null) Modifier.topTabShellPose(shellVisual) else Modifier)) {
+            val material = Modifier.matchParentSize().let {
+                if (showLift) it.desktopRasterPlane(trackPlane) else it
+            }.then(if (shellVisual != null) Modifier.topTabShellHighlight(shellVisual, colors.isDark) {
+                motion.centerPx + with(density) { tabCapsulePadding.toPx() }
+            } else Modifier)
+            GlassSurface(material, backdrop, NavigationGlassMaterial.RegularLarge,
+                cornerRadius = 1000.dp, shape = ConvexCapsule) {}
+            capsule()
+        }
         drawSurface -> GlassSurface(outer, backdrop, cornerRadius = 1000.dp, shape = ConvexCapsule, content = capsule)
         else -> Box(outer, content = capsule)
+    }
+}
+
+internal fun isTopSidebarSlot(x: Float, width: Int, inset: Float, ltr: Boolean): Boolean =
+    if (ltr) x < inset else x >= width - inset
+
+@Composable
+private fun TopSidebarAction(height: Dp, interactive: Boolean, onClick: () -> Unit) {
+    val description = glasmioString("expand")
+    val colors = GlasmioTheme.colors
+    var focused by remember { mutableStateOf(false) }
+    val trace = remember { System.getProperty("winglass.qa.traceTabBounds") == "true" }
+    val input = if (interactive) Modifier
+        .then(if (trace) Modifier.onGloballyPositioned { println("TOP_SIDEBAR_ACTION bounds=${it.boundsInWindow()}") } else Modifier)
+        .semantics { contentDescription = description }
+        .onFocusChanged { focused = it.isFocused }
+        .clickable(interactionSource = null, indication = null, role = Role.Button, onClick = onClick)
+    else Modifier.clearAndSetSemantics { hideFromAccessibility() }
+    Box(
+        Modifier.width(topSidebarActionWidth).height(height).clip(ConvexCapsule)
+            .then(if (interactive && focused) Modifier.border(1.dp, colors.accent, ConvexCapsule) else Modifier)
+            .then(input),
+        contentAlignment = Alignment.Center,
+    ) {
+        val ltr = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Ltr
+        Canvas(Modifier.size(21.dp, 16.dp)) {
+            val stroke = 1.5.dp.toPx()
+            val inset = stroke / 2f
+            val radius = 3.dp.toPx()
+            drawRoundRect(colors.content, topLeft = Offset(inset, inset),
+                size = androidx.compose.ui.geometry.Size(size.width - stroke, size.height - stroke),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(radius),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(stroke))
+            val cut = size.width * if (ltr) .34f else .66f
+            drawLine(colors.content, Offset(cut, inset), Offset(cut, size.height - inset), stroke)
+        }
     }
 }
 
@@ -325,8 +461,8 @@ private fun <T> DesktopNavigationTabLabel(
     val symbolSize = style.iconSize + (28.dp - style.iconSize) * (morph ?: 0f)
     val icon: @Composable () -> Unit = { SfIcon(item.symbol, null, tint = color, size = symbolSize) }
     if (style == GlasmioNavigationBarStyle.Horizontal) {
-        Row(Modifier.padding(horizontal = 10.dp * (1f - (morph ?: 0f))),
-            horizontalArrangement = Arrangement.spacedBy(6.dp * (1f - (morph ?: 0f))),
+        Row(Modifier.padding(horizontal = LocalDesktopTopTabPadding.current * (1f - (morph ?: 0f))),
+            horizontalArrangement = Arrangement.spacedBy(tabLabelGap * (1f - (morph ?: 0f))),
             verticalAlignment = Alignment.CenterVertically) { icon(); label() }
     } else {
         Column(Modifier.padding(horizontal = 9.dp * (1f - (morph ?: 0f))), horizontalAlignment = Alignment.CenterHorizontally) {

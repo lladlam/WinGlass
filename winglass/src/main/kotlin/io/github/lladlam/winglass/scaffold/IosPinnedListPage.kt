@@ -256,6 +256,11 @@ fun rememberGlasmioGridCollapseProgress(
  */
 val LocalGlasmioExternalPinnedToolbar = androidx.compose.runtime.staticCompositionLocalOf { false }
 
+/** A scene-local title remains in the moving NavEntry even when toolbar controls are shared. */
+val LocalGlasmioExternalPinnedTitle = androidx.compose.runtime.staticCompositionLocalOf<
+    (@Composable (title: String, subtitle: String?, progress: () -> Float, modifier: Modifier) -> Unit)?
+> { null }
+
 /**
  * Fixed iOS navigation bar over a progressively blurred scroll source.
  *
@@ -598,7 +603,12 @@ fun GlasmioPinnedPage(
                         },
                 )
                 val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-                if (!LocalGlasmioExternalPinnedToolbar.current) GlasmioTopBar(
+                if (LocalGlasmioExternalPinnedToolbar.current) {
+                    LocalGlasmioExternalPinnedTitle.current?.invoke(
+                        title, subtitle, collapseProgressProvider ?: { collapseProgress },
+                        Modifier.fillMaxWidth().windowInsetsPadding(headerInsets).align(Alignment.TopCenter),
+                    )
+                } else GlasmioTopBar(
                     title = title,
                     subtitle = subtitle,
                     collapseProgressProvider = collapseProgressProvider ?: { collapseProgress },

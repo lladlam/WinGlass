@@ -68,27 +68,41 @@ internal fun GlasmioListDemo() {
     val pageControls = LocalPortHeaderActionBinding.current
     LaunchedEffect(pageControls?.active) { if (pageControls?.active == false) listOptions = false }
     val headerActions: PortHeaderActions = { interactive ->
-        GlasmioIconButton("arrow.clockwise", "Refresh", refresh,
-            modifier = Modifier.testTag("port-lists-refresh"), enabled = interactive && !refreshing)
-        GlasmioIconButton(if (grid) "list.bullet" else "rectangle.grid.2x2", if (grid) "Show list" else "Show grid",
-            { grid = !grid }, modifier = Modifier.testTag("port-lists-layout"), enabled = interactive)
-        if (!interactive) GlasmioButton({}, Modifier.height(44.dp), enabled = false, size = GlasmioButtonSize.Small) { Text("List Options") }
-        else GlasmioCascadingMenu(listOptions, { listOptions = it }, title = "List Options",
-            headerActions = listOf(
-                GlasmioCascadingMenuItem("Refresh", systemName = "arrow.clockwise",
-                    enabled = !refreshing, onClick = refresh),
-            ), items = listOf(
-                GlasmioCascadingMenuItem("List", systemName = "list.bullet", checked = !grid,
-                    subtitle = "Rows and grouped sections", onClick = { grid = false }),
-                GlasmioCascadingMenuItem("Grid", systemName = "rectangle.grid.2x2",
-                    checked = grid, subtitle = "Adaptive cards", onClick = { grid = true }),
-                GlasmioCascadingMenuItem("Unavailable", separatorBefore = true,
-                    subtitle = "Disabled example", enabled = false),
-            )) {
-            GlasmioButton({ listOptions = true }, Modifier.height(44.dp), size = GlasmioButtonSize.Small) {
-                Text("List Options")
+        val folded = LocalPortHeaderFolded.current
+        GlasmioRetainedToolbarActions(buildList {
+            if (!folded) {
+                add(GlasmioToolbarSlot("lists.refresh") {
+                    GlasmioIconButton("arrow.clockwise", "Refresh", refresh,
+                        modifier = Modifier.testTag("port-lists-refresh"), enabled = interactive && !refreshing)
+                })
+                add(GlasmioToolbarSlot("lists.layout", visualKey = grid) {
+                    GlasmioToolbarVisualIconButton(
+                        if (grid) "list.bullet" else "rectangle.grid.2x2",
+                        if (grid) "Show list" else "Show grid", { grid = !grid },
+                        modifier = Modifier.testTag("port-lists-layout"), enabled = interactive,
+                    )
+                })
             }
-        }
+            add(GlasmioToolbarSlot("lists.options") {
+                if (!interactive) GlasmioButton({}, Modifier.height(44.dp), enabled = false, size = GlasmioButtonSize.Small) { Text("List Options") }
+                else GlasmioCascadingMenu(listOptions, { listOptions = it }, title = "List Options",
+                    headerActions = listOf(
+                        GlasmioCascadingMenuItem("Refresh", systemName = "arrow.clockwise",
+                            enabled = !refreshing, onClick = refresh),
+                    ), items = listOf(
+                        GlasmioCascadingMenuItem("List", systemName = "list.bullet", checked = !grid,
+                            subtitle = "Rows and grouped sections", onClick = { grid = false }),
+                        GlasmioCascadingMenuItem("Grid", systemName = "rectangle.grid.2x2",
+                            checked = grid, subtitle = "Adaptive cards", onClick = { grid = true }),
+                        GlasmioCascadingMenuItem("Unavailable", separatorBefore = true,
+                            subtitle = "Disabled example", enabled = false),
+                    )) {
+                    GlasmioButton({ listOptions = true }, Modifier.height(44.dp), size = GlasmioButtonSize.Small) {
+                        Text("List Options")
+                    }
+                }
+            })
+        })
     }
     val toolbarBound = bindPortHeaderActions(headerActions)
     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {

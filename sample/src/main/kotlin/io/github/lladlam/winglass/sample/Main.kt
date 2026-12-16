@@ -14,6 +14,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.delay
 import java.nio.file.Path
@@ -25,6 +26,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
@@ -44,11 +47,17 @@ fun main(args: Array<String>) = application {
     val bottomLensPlane = "--bottom-lens-plane-fixture" in args
     val bottomContact = "--bottom-contact-fixture" in args
     val scaffold = "--scaffold-fixture" in args
+    val sidebarExtension = "--sidebar-extension-fixture" in args
+    val sidebarInputs = remember { SidebarExtensionInput() }
     val sheetDetent = "--sheet-detent-fixture" in args
     val editing = "--editing-fixture" in args
     val messages = "--message-fixture" in args
     val glasmioCatalog = "--glasmio-catalog" in args
+    val catalogFontScale = args.firstOrNull { it.startsWith("--catalog-font-scale=") }
+        ?.substringAfter('=')?.toFloatOrNull()?.takeIf { it in 1f..2f }
     val toolbar = "--toolbar-fixture" in args
+    val keyedToolbar = "--keyed-toolbar-fixture" in args
+    val toolbarContour = "--toolbar-contour-fixture" in args
     val rangeProbe = "--range-probe" in args
     val darkFixture = "--dark" in args
     val restingFixture = "--rest" in args
@@ -59,12 +68,17 @@ fun main(args: Array<String>) = application {
     val captureOpen = menu && "--open" in args
     Window(
         onCloseRequest = ::exitApplication,
+        onPreviewKeyEvent = { sidebarExtension && sidebarInputs.dispatch(it) },
         undecorated = capturePath != null,
         resizable = capturePath == null,
-        title = if (glasmioCatalog) "WinGlass Glasmio catalog" else if (bottomLensPlane) "WinGlass bottom lens plane fixture" else if (bottomContact) "WinGlass bottom contact fixture" else if (button) "WinGlass button fixture" else if (sheetDetent) "WinGlass sheet detent fixture" else if (editing) "WinGlass editing fixture" else if (messages) "WinGlass message fixture" else if (scaffold) "WinGlass scaffold fixture" else if (toolbar) "WinGlass toolbar fixture" else if (volume) "WinGlass volume fixture" else if (rangeProbe) "WinGlass range probe" else if (menu) "WinGlass menu fixture" else if (optics) "WinGlass optical fixture" else "WinGlass",
+        title = if (glasmioCatalog) "WinGlass Glasmio catalog" else if (bottomLensPlane) "WinGlass bottom lens plane fixture" else if (bottomContact) "WinGlass bottom contact fixture" else if (button) "WinGlass button fixture" else if (sheetDetent) "WinGlass sheet detent fixture" else if (editing) "WinGlass editing fixture" else if (messages) "WinGlass message fixture" else if (sidebarExtension) "WinGlass sidebar extension fixture" else if (scaffold) "WinGlass scaffold fixture" else if (toolbarContour) "WinGlass toolbar contour fixture" else if (keyedToolbar) "WinGlass keyed toolbar fixture" else if (toolbar) "WinGlass toolbar fixture" else if (volume) "WinGlass volume fixture" else if (rangeProbe) "WinGlass range probe" else if (menu) "WinGlass menu fixture" else if (optics) "WinGlass optical fixture" else "WinGlass",
         state = rememberWindowState(width = 900.dp, height = if (optics) 600.dp else 650.dp),
     ) {
-        if (glasmioCatalog) GlasmioCatalogPort() else if (bottomLensPlane) BottomLensPlaneFixture(darkFixture, "--reduced" in args, "--rtl" in args, "--blank-marker" !in args) else if (bottomContact) BottomContactFixture(darkFixture, "--reduced" in args, "--rtl" in args) else if (button) ButtonFixture(darkFixture) else if (sheetDetent) SheetDetentFixture(darkFixture, "--reduced" in args, "--cells" in args) else if (editing) EditingFixture(darkFixture) else if (messages) MessageFixture(darkFixture, "--rtl" in args) else if (scaffold) ScaffoldFixture(darkFixture) else if (toolbar) ToolbarFixture(darkFixture) else if (volume) VolumeFixture(darkFixture) else if (rangeProbe) RangeProbeFixture()
+        if (glasmioCatalog) {
+            val base = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides
+                (catalogFontScale?.let { Density(base.density, it) } ?: base)) { GlasmioCatalogPort() }
+        } else if (bottomLensPlane) BottomLensPlaneFixture(darkFixture, "--reduced" in args, "--rtl" in args, "--blank-marker" !in args) else if (bottomContact) BottomContactFixture(darkFixture, "--reduced" in args, "--rtl" in args) else if (button) ButtonFixture(darkFixture) else if (sheetDetent) SheetDetentFixture(darkFixture, "--reduced" in args, "--cells" in args) else if (editing) EditingFixture(darkFixture) else if (messages) MessageFixture(darkFixture, "--rtl" in args) else if (sidebarExtension) SidebarExtensionFixture(darkFixture, "--rtl" in args, "--reduced" in args, "--plain-sidebar" !in args, sidebarInputs, "--top-tab-lens-fixture" in args, "--no-top-tab-marker" !in args) else if (scaffold) ScaffoldFixture(darkFixture) else if (toolbarContour) ToolbarContourFixture("--rtl" in args, "--reduced" in args) else if (keyedToolbar) KeyedToolbarFixture("--rtl" in args) else if (toolbar) ToolbarFixture(darkFixture) else if (volume) VolumeFixture(darkFixture) else if (rangeProbe) RangeProbeFixture()
         else if (menu) MenuFixture(darkFixture, "--cascade" in args, captureOpen)
         else if (optics) OpticalFixture(darkFixture, restingFixture)
         else DesktopCatalog()
