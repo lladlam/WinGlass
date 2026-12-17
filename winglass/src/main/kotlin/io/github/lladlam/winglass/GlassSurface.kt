@@ -73,6 +73,14 @@ fun GlassSurface(
         magnification, sampleTarget, adaptiveAppearance, null, null, content = content)
 }
 
+/** An empty material layer whose optical edge covers several animated capsules.
+ * Hit targets and foreground content are laid out separately.
+ */
+internal interface DesktopMaterialUnionShape : Shape {
+    val opticalThicknessDp: Float
+    fun opticalUnion(density: Density): DesktopToolbarUnion?
+}
+
 @Composable
 internal fun OpticalGlassSurface(
     modifier: Modifier,
@@ -122,11 +130,18 @@ internal fun OpticalGlassSurface(
     val surface = modifier.onGloballyPositioned { placement.coordinates = it }
         .drawWithCache {
             val radius = cornerRadius.toPx().coerceIn(0f, size.minDimension / 2f)
-            val outline = shape.createOutline(size, layoutDirection, this)
-            val radii = spec?.let { desktopGlassCornerRadii(shape, outline, size, layoutDirection, this) }
-            val nativeStroke = spec != null && (shape is CornerBasedShape || outline !is Outline.Generic)
+            val unionShape = shape as? DesktopMaterialUnionShape
+            val materialUnion = if (spec != null) unionShape?.opticalUnion(this) else null
+            val surfaceSize = size
+            val surfaceDirection = layoutDirection
+            val surfaceDensity = Density(density, fontScale)
+            val outline by lazy { shape.createOutline(surfaceSize, surfaceDirection, surfaceDensity) }
+            val radii = spec?.takeIf { materialUnion == null }
+                ?.let { desktopGlassCornerRadii(shape, outline, size, layoutDirection, this) }
+            val nativeStroke = spec != null && materialUnion == null &&
+                (shape is CornerBasedShape || outline !is Outline.Generic)
             val optics = spec?.let {
-                val profile = navigationGlassGeometryProfile(size.minDimension / density, it.material)
+                val profile = navigationGlassGeometryProfile(unionShape?.opticalThicknessDp ?: size.minDimension / density, it.material)
                 val clear = it.material == NavigationGlassMaterial.Clear
                 val blur = if (clear) clearGlassDiffusionBlurRadius(profile.blurRadius * density, it.diffusion)
                     else profile.blurRadius * density
@@ -174,10 +189,12 @@ internal fun OpticalGlassSurface(
                     )
                 }
             }
-            val mask = when (outline) {
-                is Outline.Rectangle -> Path().apply { addRect(outline.rect) }
-                is Outline.Rounded -> Path().apply { addRoundRect(outline.roundRect) }
-                is Outline.Generic -> outline.path
+            val mask by lazy {
+                when (val geometry = outline) {
+                    is Outline.Rectangle -> Path().apply { addRect(geometry.rect) }
+                    is Outline.Rounded -> Path().apply { addRoundRect(geometry.roundRect) }
+                    is Outline.Generic -> geometry.path
+                }
             }
             onDrawWithContent {
                 val coordinates = placement.coordinates
@@ -191,7 +208,7 @@ internal fun OpticalGlassSurface(
                 val sample = !appearance.reduceTransparency && shader != null &&
                     source?.isAttached == true && coordinates?.isAttached == true
                 fun paintGlass(control: org.jetbrains.skia.Shader? = null, padding: Float = 0f): Boolean {
-                    if (sample) {
+                    if (sample && (materialUnion == null || activeFrame?.sourceLevel() != null)) {
                         return drawGlass(
                             backdrop = shader,
                             source = source,
@@ -206,10 +223,11 @@ internal fun OpticalGlassSurface(
                             adaptiveAppearance = adaptiveAppearance,
                             optics = optics,
                             cornerRadii = radii,
-                            allowOuterStroke = nativeStroke && optics?.controlKind == 0f,
+                            allowOuterStroke = (nativeStroke || materialUnion != null) && optics?.controlKind == 0f,
                             frame = activeFrame,
                             controlContent = control,
                             controlContentPadding = padding,
+                            toolbar = materialUnion,
                         )
                     } else {
                         clipPath(mask) { drawRect(fallbackColor) }
@@ -252,8 +270,13 @@ internal fun OpticalGlassSurface(
                     }
                     if (!warped) clipPath(mask) { this@onDrawWithContent.drawContent() }
                 } else {
-                    if (nativeStroke) paintGlass() else clipPath(mask) { paintGlass() }
-                    clipPath(mask) { this@onDrawWithContent.drawContent() }
+                    if (materialUnion != null) {
+                        paintGlass()
+                        drawContent()
+                    } else {
+                        if (nativeStroke) paintGlass() else clipPath(mask) { paintGlass() }
+                        clipPath(mask) { this@onDrawWithContent.drawContent() }
+                    }
                 }
             }
         }

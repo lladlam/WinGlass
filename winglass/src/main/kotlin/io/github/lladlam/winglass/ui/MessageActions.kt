@@ -289,6 +289,7 @@ private fun DesktopReactionPicker(
     val colors = LocalGlassColors.current
     val density = LocalDensity.current
     val pillHeight = MessageContextMotion.PickerHeight * pickerScale
+    val bridges = remember { ReactionBridgeBuilder() }
     fun p(c: MessageContextMotion.Channel) = transition.channel(c)
     fun blend(a: Float, b: Float, progress: Float) = a + (b - a) * progress
     BoxWithConstraints(
@@ -305,13 +306,6 @@ private fun DesktopReactionPicker(
         val bodyCenterX = blend(startX, width / 2f, pill)
         val bodyCenterY = blend(startY, pillHeight / 2f, pill)
         val bodyHeight = pillHeight * stage
-        if (bodyWidth > .5f && bodyHeight > .5f) {
-            GlassSurface(
-                Modifier.absoluteOffset((bodyCenterX - bodyWidth / 2f).dp, (bodyCenterY - bodyHeight / 2f).dp)
-                    .requiredSize(bodyWidth.dp, bodyHeight.dp),
-                backdrop, NavigationGlassMaterial.RegularMedium, shape = CircleShape,
-            ) {}
-        }
         val stageX = blend(startX, x, p(MessageContextMotion.Channel.StageX))
         val stageY = blend(startY, pillHeight + 14.3f, p(MessageContextMotion.Channel.StageY))
         val mid = Math.toRadians(if (tailOnRight) 124.0 else 56.0)
@@ -323,11 +317,25 @@ private fun DesktopReactionPicker(
         val tail = p(MessageContextMotion.Channel.TailSize).coerceAtLeast(0f)
         val emojiX = blend(startX, x, p(MessageContextMotion.Channel.EmojiX))
         val emojiY = blend(startY, pillHeight + 14.3f, p(MessageContextMotion.Channel.EmojiY))
-        ReactionLobe(emojiX, emojiY, 22f * p(MessageContextMotion.Channel.EmojiSize).coerceAtLeast(0f), backdrop)
-        ReactionLobe(blend(stageX, mx, p(MessageContextMotion.Channel.MediumX)),
-            blend(stageY, my, p(MessageContextMotion.Channel.MediumY)), 7.92f * tail, backdrop)
-        ReactionLobe(blend(stageX, sx, p(MessageContextMotion.Channel.SmallX)),
-            blend(stageY, sy, p(MessageContextMotion.Channel.SmallY)), 3.96f * tail, backdrop)
+        val geometry = DesktopReactionGeometry(
+            Rect(bodyCenterX - bodyWidth / 2f, bodyCenterY - bodyHeight / 2f,
+                bodyCenterX + bodyWidth / 2f, bodyCenterY + bodyHeight / 2f),
+            listOf(
+                DesktopReactionLobe(Offset(emojiX, emojiY), 22f * p(MessageContextMotion.Channel.EmojiSize).coerceAtLeast(0f)),
+                DesktopReactionLobe(Offset(blend(stageX, mx, p(MessageContextMotion.Channel.MediumX)),
+                    blend(stageY, my, p(MessageContextMotion.Channel.MediumY))), 7.92f * tail),
+                DesktopReactionLobe(Offset(blend(stageX, sx, p(MessageContextMotion.Channel.SmallX)),
+                    blend(stageY, sy, p(MessageContextMotion.Channel.SmallY))), 3.96f * tail),
+            ),
+            blend(3.9f, 1.66f, p(MessageContextMotion.Channel.Smoothness)),
+        )
+        if (geometry.isNotEmpty) {
+            GlassSurface(
+                Modifier.matchParentSize(),
+                backdrop, NavigationGlassMaterial.RegularMedium,
+                shape = DesktopReactionBalloon(geometry, bridges, pillHeight),
+            ) {}
+        }
         Row(
             Modifier.fillMaxWidth().height(pillHeight.dp).blockOutsideTap()
                 .graphicsLayer {
@@ -389,14 +397,4 @@ private fun DesktopReactionPicker(
             }
         }
     }
-}
-
-/** Separate desktop glass surfaces use the pinned lobe centers/radii, not Android's SDF bridge. */
-@Composable
-private fun ReactionLobe(x: Float, y: Float, radius: Float, backdrop: Backdrop) {
-    if (radius <= .5f) return
-    GlassSurface(
-        Modifier.absoluteOffset((x - radius).dp, (y - radius).dp).requiredSize((2 * radius).dp),
-        backdrop, NavigationGlassMaterial.RegularMedium, shape = CircleShape,
-    ) {}
 }
