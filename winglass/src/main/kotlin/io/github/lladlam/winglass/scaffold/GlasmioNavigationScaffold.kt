@@ -73,6 +73,8 @@ import io.github.lladlam.winglass.glass.GlasmioBackdropHost
 import io.github.lladlam.winglass.glass.GlasmioMenuAnchorState
 import io.github.lladlam.winglass.glass.GlassSurface
 import io.github.lladlam.winglass.glass.glasmioMenuAnchor
+import io.github.lladlam.winglass.glass.glasmioHeaderMenuAnchor
+import io.github.lladlam.winglass.retainExternalMenuAnchorForeground
 import io.github.lladlam.winglass.ui.GlasmioSearchBar
 import io.github.lladlam.winglass.ui.GlasmioToolbarActionGroup
 import io.github.lladlam.winglass.ui.GlasmioTopBarStyle
@@ -513,8 +515,10 @@ private fun HeaderGroups(groups: List<GlasmioHeaderGroup>, interactive: Boolean 
                         val longClick = action.onLongClick ?: action.menuAnchor?.let { action.onClick }
                         val enabled = interactive && action.enabled
                         val ownsMenuGesture = action.menuAnchor != null && enabled && longClick != null
+                        val foregroundOwner = remember(action.menuAnchor) { Any() }
                         val target = action.menuAnchor?.takeIf { enabled }?.let { anchor ->
-                            if (ownsMenuGesture && longClick != null) Modifier.glasmioMenuAnchor(anchor, true, longClick)
+                            if (ownsMenuGesture && longClick != null)
+                                Modifier.glasmioHeaderMenuAnchor(anchor, foregroundOwner, longClick)
                             else Modifier.glasmioMenuAnchor(anchor)
                         } ?: Modifier
                         Box(
@@ -526,7 +530,12 @@ private fun HeaderGroups(groups: List<GlasmioHeaderGroup>, interactive: Boolean 
                                 onClick = action.onClick, onLongClick = if (ownsMenuGesture) null else longClick,
                             ),
                             contentAlignment = Alignment.Center,
-                        ) { action.content() }
+                        ) {
+                            val anchor = action.menuAnchor
+                            if (ownsMenuGesture && anchor != null) {
+                                Box(Modifier.retainExternalMenuAnchorForeground(anchor, foregroundOwner)) { action.content() }
+                            } else action.content()
+                        }
                     }
                 }
             }

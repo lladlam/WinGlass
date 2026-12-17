@@ -1,6 +1,7 @@
 package io.github.lladlam.winglass.sample
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -107,7 +108,7 @@ internal fun MenuAnchorFixture(dark: Boolean, rtl: Boolean, reduced: Boolean, ge
 
 @Composable
 internal fun HeaderBackGestureFixture(dark: Boolean, optics: Boolean = false, reduced: Boolean = false,
-    rtl: Boolean = false) = WinGlassTheme(dark = dark, appearance = GlassAppearance(reduceTransparency = reduced)) {
+    rtl: Boolean = false, foregroundProbe: Boolean = false) = WinGlassTheme(dark = dark, appearance = GlassAppearance(reduceTransparency = reduced)) {
     CompositionLocalProvider(LocalLayoutDirection provides if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr) {
         var stack by remember { mutableStateOf(listOf("Library", "Collection", "Detail")) }
         var epoch by remember { mutableIntStateOf(0) }
@@ -145,7 +146,10 @@ internal fun HeaderBackGestureFixture(dark: Boolean, optics: Boolean = false, re
                             Box(Modifier.onGloballyPositioned {
                                 val r = it.boundsInWindow()
                                 println("HEADER_BACK $name ${r.center.x} ${r.center.y}")
-                            }) { original.content() }
+                            }) {
+                                if (foregroundProbe) Box(Modifier.size(12.dp, 18.dp).background(Color(0xff19f43b)))
+                                else original.content()
+                            }
                         },
                     ))),
                 ))

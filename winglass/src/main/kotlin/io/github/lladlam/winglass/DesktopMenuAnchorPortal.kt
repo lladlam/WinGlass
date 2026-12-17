@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.skiaCanvas
 import androidx.compose.ui.layout.onGloballyPositioned
+import io.github.lladlam.winglass.glass.GlasmioMenuAnchorState
 import androidx.compose.ui.layout.positionInWindow
 import io.github.lladlam.winglass.glass.LiquidMenuMorphFrame
 import org.jetbrains.skia.FilterTileMode
@@ -28,7 +29,10 @@ internal val LocalMenuAnchorPortal = staticCompositionLocalOf<DesktopMenuAnchorP
 internal class DesktopMenuAnchorPortal(
     val wantsCapture: () -> Boolean,
     val paintsInOverlay: () -> Boolean,
+    private val acceptsKey: (Any) -> Boolean = { true },
+    external: Boolean = false,
 ) : AutoCloseable {
+    private val trace = external && java.lang.Boolean.getBoolean("winglass.qa.traceExternalForeground")
     private data class Layer(val surface: Surface, val topLeft: Offset)
     private val layers = LinkedHashMap<Any, Layer>()
 
@@ -46,6 +50,7 @@ internal class DesktopMenuAnchorPortal(
         val canvas = scope.drawContext.canvas
         scope.drawContext.canvas = target.canvas.asComposeCanvas()
         try { scope.drawContent() } finally { scope.drawContext.canvas = canvas }
+        if (trace) println("EXTERNAL_FOREGROUND_CAPTURE $w $h ${origin.x} ${origin.y}")
         return true
     }
 
@@ -56,10 +61,12 @@ internal class DesktopMenuAnchorPortal(
         val sx = transform.scale.x
         val sy = transform.scale.y
         val canvas = scope.drawContext.canvas.skiaCanvas
-        for (layer in layers.values) {
+        for ((key, layer) in layers) {
+            if (!acceptsKey(key)) continue
             val relative = layer.topLeft - source.topLeft
             val pos = transform.topLeft - viewportOrigin + Offset(relative.x * sx, relative.y * sy)
             val src = layer.surface
+            if (trace) println("EXTERNAL_FOREGROUND_PAINT ${frame.sourceOpacity} ${pos.x} ${pos.y} $sx $sy")
             canvas.save()
             try {
                 canvas.translate(pos.x, pos.y)
@@ -103,6 +110,27 @@ internal fun Modifier.retainMenuAnchorForeground(): Modifier {
             drawContent()
         } else {
             val retained = portal.capture(key, this, origin)
+            if (!retained || !portal.paintsInOverlay()) drawContent()
+        }
+    }
+}
+
+
+/** Capture only the explicitly registered header glyph, never the button material or layout. */
+@Composable
+internal fun Modifier.retainExternalMenuAnchorForeground(state: GlasmioMenuAnchorState, owner: Any): Modifier {
+    val portal = state.foregroundPortalFor(owner) ?: return this
+    val position = remember(portal, owner) { MenuAnchorPosition() }
+    DisposableEffect(portal, owner) { onDispose { portal.release(owner) } }
+    return onGloballyPositioned { position.origin = it.positionInWindow() }.drawWithContent {
+        val origin = position.origin
+        if (origin == null || !portal.wantsCapture() || !state.ownsForeground(owner)) {
+            portal.release(owner)
+            drawContent()
+        } else {
+            val retained = portal.capture(owner, this, origin)
+            if (!retained) portal.release(owner)
+            // Only hand over the glyph after this draw actually produced a valid raster.
             if (!retained || !portal.paintsInOverlay()) drawContent()
         }
     }

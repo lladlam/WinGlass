@@ -93,10 +93,6 @@ fun GlasmioMenu(
     DisposableEffect(menuAnchorState, anchorOwner) {
         onDispose { menuAnchorState?.release(anchorOwner) }
     }
-    LaunchedEffect(menuAnchorState, expanded) {
-        if (expanded) menuAnchorState?.acquire(anchorOwner)
-        menuAnchorState?.setDragEnabled(anchorOwner, expanded)
-    }
     LaunchedEffect(menuAnchorState, expanded, menuAnchorState?.liveBounds == null) {
         if (expanded && menuAnchorState != null && menuAnchorState.liveBounds == null) {
             // A keyed toolbar may replace its anchor within this layout pass.
@@ -142,6 +138,21 @@ fun GlasmioMenu(
         DesktopMenuAnchorPortal({ isVisible.value || morphing.value }, { morphing.value })
     }
     DisposableEffect(anchorPortal) { onDispose { anchorPortal.close() } }
+    val externalPortal = menuAnchorState?.let { state ->
+        remember(state) {
+            DesktopMenuAnchorPortal(
+                { isVisible.value || morphing.value }, { morphing.value },
+                acceptsKey = state::ownsForeground, external = true,
+            )
+        }
+    }
+    DisposableEffect(externalPortal) { onDispose { externalPortal?.close() } }
+    val activeExternalPortal = externalPortal.takeIf { borrowedScene != null && liquid && stack == null && refracting }
+    LaunchedEffect(menuAnchorState, expanded, activeExternalPortal) {
+        if (expanded) menuAnchorState?.acquire(anchorOwner)
+        menuAnchorState?.setDragEnabled(anchorOwner, expanded)
+        menuAnchorState?.setForegroundPortal(anchorOwner, activeExternalPortal)
+    }
     val maxHeight = cascadeMetrics?.height ?: (itemCount.coerceIn(1, 10) * 64 + 20).dp
     val start = alignToAnchorStart || expandFromAnchor == Alignment.Start
     Box(modifier.onGloballyPositioned { bounds = it.boundsInWindow() }) {
@@ -158,7 +169,7 @@ fun GlasmioMenu(
                 DesktopLiquidMenu(expanded, { onExpandedChange(false) }, sceneBackdrop, source,
                     forceBelowAnchor, centerHorizontally, start, maxHeight, onClosed = onMenuClosed, motion = motion, mounted = morphing,
                     maxWidth = cascadeMetrics?.width ?: 300.dp, padding = if (cascadeMetrics != null) CascadePadding else 6.dp,
-                    pane = paneTitle, anchorPortal = anchorPortal.takeIf { refracting && stack == null },
+                    pane = paneTitle, anchorPortal = (activeExternalPortal ?: anchorPortal).takeIf { refracting && stack == null },
                     drag = drag, rear = stack, renderOptics = refracting,
                 ) {
                     CompositionLocalProvider(
