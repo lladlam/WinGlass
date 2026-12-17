@@ -25,6 +25,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
@@ -213,7 +214,9 @@ internal fun DesktopGlasmioSlider(
     backdrop: Backdrop = LocalGlassBackdrop.current,
     onValueChangeFinished: (() -> Unit)? = null,
     diffusionStyle: Boolean = false,
+    unitKeyboardFocus: Boolean = false,
 ) {
+    require(!unitKeyboardFocus || valueRange == (0f..1f))
     require(value.isFinite()) { "Slider value must be finite." }
     require(valueRange.start.isFinite() && valueRange.endInclusive.isFinite() &&
         valueRange.start < valueRange.endInclusive &&
@@ -240,7 +243,10 @@ internal fun DesktopGlasmioSlider(
     }
     var dragging by remember(valueRange, enabled) { mutableStateOf(false) }
     val displayedValue = if (dragging) dragValue else currentValue
-    val keyCursor = if (diffusionStyle) remember { DiffusionKeyboardCursor(displayedValue) } else null
+    val ownsKeyboardCursor = diffusionStyle || unitKeyboardFocus
+    val keyCursor = if (ownsKeyboardCursor) remember(diffusionStyle) {
+        UnitSliderKeyboardCursor(displayedValue, snapsToDiffusionDefault = diffusionStyle)
+    } else null
     if (keyCursor != null) SideEffect { keyCursor.sync(displayedValue) }
     val updateValue by rememberUpdatedState<(Float) -> Unit> { next ->
         val target = if (diffusionStyle) snapDesktopDiffusion(next) else next.coerceIn(valueRange)
@@ -250,6 +256,7 @@ internal fun DesktopGlasmioSlider(
         if (target != previous) currentOnValueChange(target)
     }
     val focus = remember { FocusRequester() }
+    var focused by remember { mutableStateOf(false) }
     val keyboardLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
     val progress = {
         (displayedValue - valueRange.start) / (valueRange.endInclusive - valueRange.start)
@@ -260,7 +267,8 @@ internal fun DesktopGlasmioSlider(
             .swipeBackExcluded(enabled)
             .fillMaxWidth()
             .height(if (diffusionStyle) 52.dp else 40.dp)
-            .then(if (diffusionStyle) Modifier.focusRequester(focus) else Modifier)
+            .then(if (ownsKeyboardCursor) Modifier.focusRequester(focus) else Modifier)
+            .then(if (unitKeyboardFocus) Modifier.onFocusChanged { focused = it.isFocused } else Modifier)
             .onKeyEvent { event ->
                 if (!currentEnabled || event.type != KeyEventType.KeyDown) return@onKeyEvent false
                 if (keyCursor != null) {
@@ -374,16 +382,17 @@ internal fun DesktopGlasmioSlider(
                 thumb.desktopControlLensGeometry(NativeControlLensStyle.SliderThumb, { animation.pressProgress }),
                 localTrack?.sceneBackdrop ?: backdrop, Color.White) {}
         } else Box(thumb.background(Color.White, ConvexCapsule)
-            .border(1.dp, Color.Black.copy(alpha = .12f), ConvexCapsule))
+            .border(1.dp, if (unitKeyboardFocus && focused && enabled) accent
+                else Color.Black.copy(alpha = .12f), ConvexCapsule))
         // Use a stationary input surface. Measuring deltas in the translated thumb's
         // coordinates subtracts its own movement and makes dragging feel damped.
         Box(
             Modifier.fillMaxSize()
-                .pointerInput(enabled, valueRange, animation) {
+                .pointerInput(enabled, valueRange, animation, ownsKeyboardCursor) {
                     if (!enabled) return@pointerInput
                     awaitEachGesture {
                         val down = awaitFirstDown()
-                        if (diffusionStyle) focus.requestFocus()
+                        if (ownsKeyboardCursor) focus.requestFocus()
                         animation.press()
                         try {
                             awaitHorizontalControlGesture(
@@ -436,14 +445,15 @@ internal fun snapDesktopDiffusion(value: Float): Float {
     return if (kotlin.math.abs(normalized - DefaultGlassDiffusion) < .02f) DefaultGlassDiffusion else normalized
 }
 
-internal class DiffusionKeyboardCursor(initial: Float) {
+internal class UnitSliderKeyboardCursor(initial: Float, private val snapsToDiffusionDefault: Boolean) {
     var value: Float = normalizeGlassDiffusion(initial)
         private set
 
     fun sync(value: Float) { this.value = normalizeGlassDiffusion(value) }
 
-    fun advance(ltr: Boolean, key: Key): Float? =
-        sliderKeyboardFraction(value, ltr, key)?.let { snapDesktopDiffusion(it).also { next -> value = next } }
+    fun advance(ltr: Boolean, key: Key): Float? = sliderKeyboardFraction(value, ltr, key)?.let {
+        (if (snapsToDiffusionDefault) snapDesktopDiffusion(it) else it).also { next -> value = next }
+    }
 }
 
 internal fun switchReleaseTarget(fraction: Float, dragged: Boolean, checked: Boolean): Float =

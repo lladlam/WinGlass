@@ -66,7 +66,7 @@ class SmallControlMotionTest {
 
     @org.junit.Test fun diffusionKeyboardBurstDoesNotWaitForRecomposition() {
         for (ltr in listOf(true, false)) {
-            val cursor = DiffusionKeyboardCursor(1f)
+            val cursor = UnitSliderKeyboardCursor(1f, snapsToDiffusionDefault = true)
             val towardClear = if (ltr) androidx.compose.ui.input.key.Key.DirectionLeft else androidx.compose.ui.input.key.Key.DirectionRight
             repeat(5) { cursor.advance(ltr, towardClear) }
             org.junit.Assert.assertEquals(.75f, cursor.value, .001f)

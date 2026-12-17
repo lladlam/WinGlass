@@ -121,6 +121,7 @@ fun GlasmioColorPicker(
     var opacity by remember { mutableFloatStateOf(selectedColor.alpha) }
     var color by remember { mutableStateOf(selectedColor) }
     val scrollState = rememberScrollState()
+    val modeFocus = remember { FocusRequester() }
     LaunchedEffect(visible) {
         if (visible) {
             mode = 0
@@ -160,8 +161,13 @@ fun GlasmioColorPicker(
             GlasmioSegmentedControl(
                 options = listOf(0, 1, 2),
                 selected = mode,
-                onSelected = { mode = it },
-                modifier = Modifier.fillMaxWidth(),
+                onSelected = { next ->
+                    // Removing a focused RGB thumb otherwise hands Escape back to the page.
+                    // Move focus to the persistent mode group before replacing its content.
+                    if (mode == 2 && next != mode) modeFocus.requestFocus()
+                    mode = next
+                },
+                modifier = Modifier.fillMaxWidth().focusRequester(modeFocus),
             ) { Text(listOf(labels.grid, labels.spectrum, labels.sliders)[it]) }
             Spacer(Modifier.height(16.dp))
             // Keep fit-content sheet geometry stable across picker modes.
@@ -189,8 +195,10 @@ fun GlasmioColorPicker(
                         color = next.copy(alpha = opacity)
                         onColorSelected(color)
                     }
-                    else -> SliderPicker(color) { next ->
-                        color = next.copy(alpha = opacity)
+                    else -> SliderPicker(color) { channel, next ->
+                        // Read the current picker value at input time. An adjacent row can
+                        // update its channel before this callback has been recomposed.
+                        color = channel.replace(color, next)
                         onColorSelected(color)
                     }
                 }
@@ -455,15 +463,35 @@ private fun SpectrumPicker(onColor: (Color) -> Unit) {
     }
 }
 
+internal enum class ColorPickerChannel(val symbol: String, val labelKey: String) {
+    Red("R", "colorRed"), Green("G", "colorGreen"), Blue("B", "colorBlue");
+
+    fun read(color: Color): Float = when (this) {
+        Red -> color.red
+        Green -> color.green
+        Blue -> color.blue
+    }
+
+    fun replace(color: Color, value: Float): Color = when (this) {
+        Red -> color.copy(red = value)
+        Green -> color.copy(green = value)
+        Blue -> color.copy(blue = value)
+    }
+}
+
 @Composable
-private fun SliderPicker(color: Color, onColor: (Color) -> Unit) {
+private fun SliderPicker(color: Color, onChannelChange: (ColorPickerChannel, Float) -> Unit) {
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceEvenly) {
-        listOf("R" to color.red, "G" to color.green, "B" to color.blue).forEachIndexed { index, (label, value) ->
+        ColorPickerChannel.entries.forEach { channel ->
+            val label = glasmioString(channel.labelKey)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(label, style = IosTypography.headline, modifier = Modifier.width(24.dp))
-                GlasmioSlider(value, { next ->
-                    onColor(when (index) { 0 -> color.copy(red = next); 1 -> color.copy(green = next); else -> color.copy(blue = next) })
-                }, Modifier.weight(1f))
+                Text(channel.symbol, style = IosTypography.headline, modifier = Modifier.width(24.dp))
+                DesktopGlasmioSlider(
+                    value = channel.read(color),
+                    onValueChange = { onChannelChange(channel, it) },
+                    modifier = Modifier.weight(1f).semantics { contentDescription = label },
+                    unitKeyboardFocus = true,
+                )
             }
         }
     }
