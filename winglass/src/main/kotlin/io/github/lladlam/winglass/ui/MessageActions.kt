@@ -78,6 +78,7 @@ import io.github.lladlam.winglass.glass.LocalBlurBackdrop
 import io.github.lladlam.winglass.glass.NavigationGlassMaterial
 import io.github.lladlam.winglass.glass.render.Backdrop
 import io.github.lladlam.winglass.icons.SfIcon
+import io.github.lladlam.winglass.scaffold.LocalGlasmioBottomOverlayInset
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -203,11 +204,14 @@ fun GlasmioMessageContextMenu(
     val px = density.density
     val pickerScale = density.fontScale.coerceIn(.88f, 1.3f)
     val separators = captured.actions.indices.count { it > 0 && captured.actions[it].destructive && !captured.actions[it - 1].destructive }
-    val placement = remember(captured, tailOnRight, px, pickerScale, separators) {
+    // Page overlay and navigation are separate planes. Clamp their placement against
+    // the scaffold's current bottom reserve; do not shrink the scrim or anchor capture.
+    val bottomOcclusion = with(density) { LocalGlasmioBottomOverlayInset.current.toPx() }
+    val placement = remember(captured, tailOnRight, px, pickerScale, separators, bottomOcclusion) {
         placeDesktopMessageContext(
             captured.source.bounds, captured.source.viewport,
             (12 + captured.actions.size * 38 + separators * 7) * px,
-            captured.showsPicker, tailOnRight, px, pickerScale,
+            captured.showsPicker, tailOnRight, px, pickerScale, bottomOcclusion = bottomOcclusion,
         )
     }
     GlasmioOverlay(

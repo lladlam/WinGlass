@@ -56,6 +56,23 @@ class DesktopMessageContextMotionTest {
         assertTrue(narrow.preview.width <= 204f)
     }
 
+    @Test fun reservedBottomKeepsMessageActionsAboveNavigationInScreenCoordinates() {
+        val viewport = Rect(31f, 64f, 931f, 484f)
+        val source = Rect(51f, 316f, 420f, 375f)
+        val reserve = 62f
+        val full = placeDesktopMessageContext(source, viewport, 171f, true, false, 1f)
+        val adjusted = placeDesktopMessageContext(source, viewport, 171f, true, false, 1f, bottomOcclusion = reserve)
+        assertTrue(full.menu.bottom > viewport.bottom - reserve)
+        assertTrue(adjusted.menu.bottom <= viewport.bottom - reserve - 8f)
+        assertEquals(171f, adjusted.menu.height, .01f)
+        assertTrue(requireNotNull(adjusted.reactions).top >= viewport.top + 8f)
+        assertEquals(full, placeDesktopMessageContext(source, viewport, 171f, true, false, 1f, bottomOcclusion = Float.NaN))
+        val mirrored = placeDesktopMessageContext(Rect(540f, 316f, 910f, 375f), viewport,
+            171f, true, true, 1f, bottomOcclusion = reserve)
+        assertTrue(mirrored.menu.bottom <= viewport.bottom - reserve - 8f)
+        assertTrue(mirrored.menu.left > adjusted.menu.left)
+    }
+
     @Test fun cancelledExitIsNotCommittedAfterReopenAndCompletedActionFiresOnce() = runBlocking {
         withTimeout(5000) { checkInterruptedLifecycle() }
     }

@@ -130,6 +130,9 @@ fun rememberGlasmioAdaptiveNavigationState(initiallyExpanded: Boolean = false): 
 
 val LocalGlasmioNavigationLayout = staticCompositionLocalOf { GlasmioNavigationLayout.BottomBar }
 val LocalGlasmioTabBarBounds = staticCompositionLocalOf<State<Rect?>> { mutableStateOf(null) }
+/** Space reserved by the bottom navigation, including its outer margin, in this scaffold. */
+internal val LocalGlasmioBottomOverlayInset = staticCompositionLocalOf { 0.dp }
+
 /** True when the measured adaptive tab capsule occupies the page's top toolbar row. */
 val LocalGlasmioSharedTopTabs = staticCompositionLocalOf { false }
 val LocalGlasmioSharedTopNavigationSides =
@@ -260,6 +263,7 @@ fun <T> GlasmioAdaptiveNavigationScaffold(
         LocalGlasmioNavigationLayout provides layout,
         LocalGlasmioSharedTopTabs provides (sharedTop && !presentedSide),
         LocalGlasmioTabBarBounds provides visibleTabBounds,
+        LocalGlasmioBottomOverlayInset provides inset.calculateBottomPadding(),
         LocalGlasmioSidebarExpanded provides presentedSide,
         LocalGlasmioSidebarInsets provides if (ltr) WindowInsets(left = reserve) else WindowInsets(right = reserve),
     ) {

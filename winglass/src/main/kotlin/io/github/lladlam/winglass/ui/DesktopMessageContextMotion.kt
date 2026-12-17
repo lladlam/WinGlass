@@ -113,8 +113,12 @@ internal fun placeDesktopMessageContext(
     tailOnRight: Boolean,
     density: Float,
     pickerScale: Float = 1f,
+    bottomOcclusion: Float = 0f,
 ): DesktopMessageContextPlacement {
-    val area = Rect(viewport.left + 8f * density, viewport.top + 8f * density, viewport.right - 8f * density, viewport.bottom - 8f * density)
+    val avoidedBottom = (bottomOcclusion.takeIf(Float::isFinite) ?: 0f)
+        .coerceIn(0f, (viewport.height - 16f * density - 1f).coerceAtLeast(0f))
+    val area = Rect(viewport.left + 8f * density, viewport.top + 8f * density,
+        viewport.right - 8f * density, viewport.bottom - 8f * density - avoidedBottom)
     val width = area.width.coerceAtLeast(1f)
     val height = area.height.coerceAtLeast(1f)
     val requestedPickerHeight = MessageContextMotion.PickerHeight * density * pickerScale
@@ -124,7 +128,13 @@ internal fun placeDesktopMessageContext(
     val menuGap = 8f * density
     val available = (height - pickerReserve - menuGap).coerceAtLeast(1f)
     val tailFloor = if (showReactions) (MessageContextMotion.TailExtent - 5f) * density else 0f
-    val menuHeight = min(min(requestedMenuHeight.coerceAtLeast(1f), 520f * density), min(available * .6f, available - tailFloor).coerceAtLeast(1f))
+    val requestedHeight = requestedMenuHeight.coerceIn(1f, 520f * density)
+    val proportionalCap = min(available * .6f, available - tailFloor)
+    // When a compact desktop reserves its dock, keep the final action visible if
+    // the complete menu and a legible lifted bubble fit. Otherwise rows scroll.
+    val previewFloor = max(tailFloor, min(source.height, 56f * density))
+    val fullMenuFits = avoidedBottom > 0f && requestedHeight <= available - previewFloor
+    val menuHeight = min(requestedHeight, if (fullMenuFits) requestedHeight else proportionalCap.coerceAtLeast(1f))
     val menuWidth = min(238f * density, width)
     val edge = max(source.width, source.height).coerceAtLeast(1f)
     val liftScale = min(1.15f, (edge + 26f * density) / edge)
