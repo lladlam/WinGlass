@@ -113,12 +113,16 @@ internal class DesktopMenuDragSession(
     fun finish(token: Any, release: Offset? = null) {
         if (owner !== token) return
         val target = release?.let(::hit)
+        cancel()
+        target?.commit?.invoke()
+    }
+
+    fun cancel() {
         owner = null
         blockedAt = null
         position = null
         origin = null
         hover = null
-        target?.commit?.invoke()
     }
 
     private fun hit(position: Offset): Row? =
@@ -221,6 +225,15 @@ fun Modifier.glasmioMenuGesture(
     mouseLongPress: Boolean = false,
 ): Modifier {
     val selection = LocalDesktopMenuDrag.current ?: return this
+    return desktopMenuAnchorGesture(selection, onOpenMenu, mouseLongPress)
+}
+
+@Composable
+internal fun Modifier.desktopMenuAnchorGesture(
+    selection: DesktopMenuDragSession,
+    onOpenMenu: () -> Unit,
+    mouseLongPress: Boolean,
+): Modifier {
     val open by rememberUpdatedState(onOpenMenu)
     val anchor = remember { AnchorGestureCoordinates() }
     return onGloballyPositioned { anchor.layout = it }.onPreviewKeyEvent { event ->

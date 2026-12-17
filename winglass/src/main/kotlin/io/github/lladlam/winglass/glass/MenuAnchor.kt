@@ -13,6 +13,8 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.node.GlobalPositionAwareModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.platform.InspectorInfo
+import io.github.lladlam.winglass.ui.DesktopMenuDragSession
+import io.github.lladlam.winglass.ui.desktopMenuAnchorGesture
 
 @Stable
 class GlasmioMenuAnchorState {
@@ -20,6 +22,8 @@ class GlasmioMenuAnchorState {
     internal var liveBounds by mutableStateOf<Rect?>(null)
         private set
     private var acquiredBy by mutableStateOf<Any?>(null)
+    private var dragOwner: Any? = null
+    internal val dragSession = DesktopMenuDragSession { dragOwner != null }
     internal val isAcquired: Boolean get() = acquiredBy != null
     private var original by mutableStateOf<Rect?>(null)
     private var lastUsable by mutableStateOf<Rect?>(null)
@@ -47,13 +51,24 @@ class GlasmioMenuAnchorState {
 
     internal fun acquire(owner: Any) {
         if (acquiredBy === owner) return
+        dragOwner?.takeUnless { it === owner }?.let { setDragEnabled(it, false) }
         acquiredBy = owner
         original = liveBounds
         lastUsable = liveBounds
         stayAtOriginal = false
     }
 
+    internal fun setDragEnabled(owner: Any, enabled: Boolean) {
+        if (enabled && acquiredBy === owner) {
+            dragOwner = owner
+        } else if (!enabled && dragOwner === owner) {
+            dragOwner = null
+            dragSession.cancel()
+        }
+    }
+
     internal fun release(owner: Any) {
+        setDragEnabled(owner, false)
         if (acquiredBy !== owner) return
         acquiredBy = null
         original = null
@@ -74,6 +89,20 @@ class GlasmioMenuAnchorState {
 fun rememberGlasmioMenuAnchorState(): GlasmioMenuAnchorState = remember { GlasmioMenuAnchorState() }
 
 fun Modifier.glasmioMenuAnchor(state: GlasmioMenuAnchorState): Modifier = then(GlasmioMenuAnchorElement(state))
+
+/** A held touch or stylus may choose a menu item without starting a second gesture. */
+@Composable
+fun Modifier.glasmioMenuAnchor(state: GlasmioMenuAnchorState, onOpenMenu: (() -> Unit)?): Modifier =
+    if (onOpenMenu == null) glasmioMenuAnchor(state) else glasmioMenuAnchor(state, false, onOpenMenu)
+
+/** Mouse long holds are opt-in so that desktop buttons keep their ordinary click behavior. */
+@Composable
+fun Modifier.glasmioMenuAnchor(
+    state: GlasmioMenuAnchorState,
+    mouseLongPress: Boolean,
+    onOpenMenu: () -> Unit,
+): Modifier = glasmioMenuAnchor(state).desktopMenuAnchorGesture(state.dragSession, onOpenMenu, mouseLongPress)
+
 
 private data class GlasmioMenuAnchorElement(val state: GlasmioMenuAnchorState) : ModifierNodeElement<GlasmioMenuAnchorNode>() {
     override fun create() = GlasmioMenuAnchorNode(state)

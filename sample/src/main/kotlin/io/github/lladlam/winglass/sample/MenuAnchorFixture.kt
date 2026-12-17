@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -31,9 +32,14 @@ import io.github.lladlam.winglass.glass.rememberGlasmioMenuAnchorState
 import io.github.lladlam.winglass.ui.GlasmioMenu
 import io.github.lladlam.winglass.ui.GlasmioMenuItem
 import kotlinx.coroutines.delay
+import io.github.lladlam.winglass.scaffold.GlasmioNavigationBackMenu
+import io.github.lladlam.winglass.scaffold.GlasmioNavigationScaffold
+import io.github.lladlam.winglass.scaffold.GlasmioHeaderGroup
+import io.github.lladlam.winglass.scaffold.GlasmioHeaderSpec
+import io.github.lladlam.winglass.scaffold.navigation.GlasmioNavHeaderMotion
 
 @Composable
-internal fun MenuAnchorFixture(dark: Boolean, rtl: Boolean, reduced: Boolean) =
+internal fun MenuAnchorFixture(dark: Boolean, rtl: Boolean, reduced: Boolean, gestureProbe: Boolean = false) =
     WinGlassTheme(dark = dark, appearance = GlassAppearance(reduceTransparency = reduced)) {
         CompositionLocalProvider(LocalLayoutDirection provides if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr) {
             val anchorState = rememberGlasmioMenuAnchorState()
@@ -72,12 +78,17 @@ internal fun MenuAnchorFixture(dark: Boolean, rtl: Boolean, reduced: Boolean) =
                                 x = if (phase == 1) (-72).dp else (-18).dp, y = 216.dp,
                             )) {
                                 GlassButton(
-                                    onClick = { open = true; round++ },
+                                    onClick = {
+                                        if (gestureProbe) println("ANCHOR_TAP")
+                                        else { open = true; round++ }
+                                    },
                                     modifier = Modifier.size(128.dp, 44.dp)
                                         .onGloballyPositioned {
                                             val r = it.boundsInWindow()
                                             println("ANCHOR_BUTTON ${r.left} ${r.top} ${r.right} ${r.bottom}")
-                                        }.glasmioMenuAnchor(anchorState),
+                                        }.then(if (gestureProbe) Modifier.glasmioMenuAnchor(anchorState, true) {
+                                            println("ANCHOR_OPEN"); open = true
+                                        } else Modifier.glasmioMenuAnchor(anchorState)),
                                 ) { Text("Anchor") }
                             }
                         }
@@ -87,9 +98,38 @@ internal fun MenuAnchorFixture(dark: Boolean, rtl: Boolean, reduced: Boolean) =
                     menuAnchorState = anchorState, anchor = {},
                 ) { _, close ->
                     listOf("Rename item", "Copy item", "Move item", "Remove item").forEach { title ->
-                        GlasmioMenuItem(title, { picked = title; close() })
+                        GlasmioMenuItem(title, { if (gestureProbe) println("ANCHOR_PICK $title"); picked = title; close() })
                     }
                 }
             })
         }
     }
+
+@Composable
+internal fun HeaderBackGestureFixture(dark: Boolean) = WinGlassTheme(dark = dark) {
+    var stack by remember { mutableStateOf(listOf("Library", "Collection", "Detail")) }
+    val motion = remember { GlasmioNavHeaderMotion("Detail") }
+    LaunchedEffect(stack) { println("HEADER_STACK " + stack.joinToString("/")) }
+    GlasmioNavigationBackMenu(
+        backStack = stack,
+        pageTitle = { it },
+        onBackStackChange = { updated -> stack = updated; motion.finish(updated.last()) },
+    ) { action ->
+        GlasmioNavigationScaffold(motion, header = { key ->
+            val name = key.toString()
+            val original = action(name)
+            GlasmioHeaderSpec(name, leading = if (name == stack.first()) emptyList() else listOf(
+                GlasmioHeaderGroup("back", listOf(original.copy(content = {
+                    Box(Modifier.onGloballyPositioned {
+                        val r = it.boundsInWindow()
+                        println("HEADER_BACK $name ${r.center.x} ${r.center.y}")
+                    }) { original.content() }
+                }))),
+            ))
+        }) { padding ->
+            Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
+                Text("${stack.last()} page")
+            }
+        }
+    }
+}

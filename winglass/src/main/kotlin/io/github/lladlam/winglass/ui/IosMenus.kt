@@ -94,6 +94,7 @@ fun GlasmioMenu(
     }
     LaunchedEffect(menuAnchorState, expanded) {
         if (expanded) menuAnchorState?.acquire(anchorOwner)
+        menuAnchorState?.setDragEnabled(anchorOwner, expanded)
     }
     LaunchedEffect(menuAnchorState, expanded, menuAnchorState?.liveBounds == null) {
         if (expanded && menuAnchorState != null && menuAnchorState.liveBounds == null) {
@@ -123,7 +124,7 @@ fun GlasmioMenu(
     val isVisible = rememberUpdatedState(expanded && liquid)
     val acceptsDrag = rememberUpdatedState(expanded)
     val rowsInteractive = expanded && LocalDesktopCascadeItemInteractive.current
-    val drag = remember { DesktopMenuDragSession { acceptsDrag.value } }
+    val drag = remember(menuAnchorState) { menuAnchorState?.dragSession ?: DesktopMenuDragSession { acceptsDrag.value } }
     val anchorPortal = remember {
         DesktopMenuAnchorPortal({ isVisible.value || morphing.value }, { morphing.value })
     }

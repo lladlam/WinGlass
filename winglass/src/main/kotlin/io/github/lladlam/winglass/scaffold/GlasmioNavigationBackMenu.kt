@@ -1,10 +1,7 @@
 // Adapted for WinGlass from Glasmio, copyright 2026 NEORUAA (Apache-2.0).
 package io.github.lladlam.winglass.scaffold
 
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -91,26 +88,25 @@ fun <T : Any> GlasmioNavigationBackMenu(
             },
             anchor = {},
         ) { menuBackdrop, close ->
-            val scroll = rememberScrollState()
-            Column(Modifier.verticalScroll(scroll, enabled = scroll.maxValue > 0)) {
-                parents.forEach { parent ->
-                    GlasmioMenuItem(
-                        title = pageTitle(parent),
-                        systemName = pageIcon(parent),
-                        reserveIconSpace = false,
-                        onClick = {
-                            val stack = currentStack
-                            val parentIndex = stack.indexOf(parent)
-                            if (expanded && stack.lastOrNull() == entry && parentIndex in 0 until stack.lastIndex) {
-                                // Keep the menu session mounted as the destination takes over the header.
-                                if (parentIndex == 0) anchor.closeToOriginalCenter()
-                                close()
-                                updateStack(stack.take(parentIndex + 1))
-                            }
-                        },
-                        backdrop = menuBackdrop,
-                    )
-                }
+            // GlasmioMenu already constrains and scrolls its content. A second
+            // vertical scroll here is measured unbounded inside that container.
+            parents.forEach { parent ->
+                GlasmioMenuItem(
+                    title = pageTitle(parent),
+                    systemName = pageIcon(parent),
+                    reserveIconSpace = false,
+                    onClick = {
+                        val stack = currentStack
+                        val parentIndex = stack.indexOf(parent)
+                        if (expanded && stack.lastOrNull() == entry && parentIndex in 0 until stack.lastIndex) {
+                            // Keep the menu session mounted as the destination takes over the header.
+                            if (parentIndex == 0) anchor.closeToOriginalCenter()
+                            close()
+                            updateStack(stack.take(parentIndex + 1))
+                        }
+                    },
+                    backdrop = menuBackdrop,
+                )
             }
         }
     }

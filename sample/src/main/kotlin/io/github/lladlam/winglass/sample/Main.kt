@@ -43,6 +43,7 @@ fun main(args: Array<String>) = application {
     val optics = "--optics-fixture" in args
     val menu = "--menu-fixture" in args
     val anchorMenu = "--menu-anchor-fixture" in args
+    val headerGesture = "--header-gesture-fixture" in args
     val volume = "--volume-fixture" in args
     val button = "--button-fixture" in args
     val bottomLensPlane = "--bottom-lens-plane-fixture" in args
@@ -72,7 +73,7 @@ fun main(args: Array<String>) = application {
         onPreviewKeyEvent = { sidebarExtension && sidebarInputs.dispatch(it) },
         undecorated = capturePath != null,
         resizable = capturePath == null,
-        title = if (glasmioCatalog) "WinGlass Glasmio catalog" else if (bottomLensPlane) "WinGlass bottom lens plane fixture" else if (bottomContact) "WinGlass bottom contact fixture" else if (button) "WinGlass button fixture" else if (sheetDetent) "WinGlass sheet detent fixture" else if (editing) "WinGlass editing fixture" else if (messages) "WinGlass message fixture" else if (sidebarExtension) "WinGlass sidebar extension fixture" else if (scaffold) "WinGlass scaffold fixture" else if (toolbarContour) "WinGlass toolbar contour fixture" else if (keyedToolbar) "WinGlass keyed toolbar fixture" else if (toolbar) "WinGlass toolbar fixture" else if (volume) "WinGlass volume fixture" else if (rangeProbe) "WinGlass range probe" else if (anchorMenu) "WinGlass menu anchor fixture" else if (menu) "WinGlass menu fixture" else if (optics) "WinGlass optical fixture" else "WinGlass",
+        title = if (glasmioCatalog) "WinGlass Glasmio catalog" else if (bottomLensPlane) "WinGlass bottom lens plane fixture" else if (bottomContact) "WinGlass bottom contact fixture" else if (button) "WinGlass button fixture" else if (sheetDetent) "WinGlass sheet detent fixture" else if (editing) "WinGlass editing fixture" else if (messages) "WinGlass message fixture" else if (sidebarExtension) "WinGlass sidebar extension fixture" else if (scaffold) "WinGlass scaffold fixture" else if (toolbarContour) "WinGlass toolbar contour fixture" else if (keyedToolbar) "WinGlass keyed toolbar fixture" else if (toolbar) "WinGlass toolbar fixture" else if (volume) "WinGlass volume fixture" else if (rangeProbe) "WinGlass range probe" else if (headerGesture) "WinGlass header gesture fixture" else if (anchorMenu) "WinGlass menu anchor fixture" else if (menu) "WinGlass menu fixture" else if (optics) "WinGlass optical fixture" else "WinGlass",
         state = rememberWindowState(width = if (sheetDetent && "--narrow-sheet-fixture" in args) 490.dp else 900.dp,
             height = when {
                 sheetDetent && "--sheet-compact-window" in args -> 360.dp
@@ -101,7 +102,7 @@ fun main(args: Array<String>) = application {
             headerDragFit = "--sheet-header-drag-fit" in args,
             compactFixture = "--sheet-compact-window" in args,
             compactEdge = "--sheet-compact-edge" in args) else if (editing) EditingFixture(darkFixture) else if (messages) MessageFixture(darkFixture, "--rtl" in args) else if (sidebarExtension) SidebarExtensionFixture(darkFixture, "--rtl" in args, "--reduced" in args, "--plain-sidebar" !in args, sidebarInputs, "--top-tab-lens-fixture" in args, "--no-top-tab-marker" !in args) else if (scaffold) ScaffoldFixture(darkFixture) else if (toolbarContour) ToolbarContourFixture("--rtl" in args, "--reduced" in args) else if (keyedToolbar) KeyedToolbarFixture("--rtl" in args) else if (toolbar) ToolbarFixture(darkFixture) else if (volume) VolumeFixture(darkFixture) else if (rangeProbe) RangeProbeFixture()
-        else if (anchorMenu) MenuAnchorFixture(darkFixture, "--rtl" in args, "--reduced" in args) else if (menu) MenuFixture(darkFixture, "--cascade" in args, captureOpen)
+        else if (headerGesture) HeaderBackGestureFixture(darkFixture) else if (anchorMenu) MenuAnchorFixture(darkFixture, "--rtl" in args, "--reduced" in args, "--anchor-gesture-probe" in args) else if (menu) MenuFixture(darkFixture, "--cascade" in args, captureOpen)
         else if (optics) OpticalFixture(darkFixture, restingFixture)
         else DesktopCatalog()
         if (capturePath != null) {

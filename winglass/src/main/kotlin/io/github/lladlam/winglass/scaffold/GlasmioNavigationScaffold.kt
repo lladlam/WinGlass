@@ -59,6 +59,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
@@ -509,14 +510,21 @@ private fun HeaderGroups(groups: List<GlasmioHeaderGroup>, interactive: Boolean 
             Row(horizontalArrangement = Arrangement.spacedBy(if (group.style == GlasmioToolbarActionStyle.Merged) 0.dp else 5.dp)) {
                 for (action in group.actions) {
                     androidx.compose.runtime.key(action.key, action.visualKey) {
-                        val target = action.menuAnchor?.let { Modifier.glasmioMenuAnchor(it) } ?: Modifier
                         val longClick = action.onLongClick ?: action.menuAnchor?.let { action.onClick }
+                        val enabled = interactive && action.enabled
+                        val ownsMenuGesture = action.menuAnchor != null && enabled && longClick != null
+                        val target = action.menuAnchor?.takeIf { enabled }?.let { anchor ->
+                            if (ownsMenuGesture && longClick != null) Modifier.glasmioMenuAnchor(anchor, true, longClick)
+                            else Modifier.glasmioMenuAnchor(anchor)
+                        } ?: Modifier
                         Box(
-                            target.size(40.dp).semantics { contentDescription = action.contentDescription }
-                                .combinedClickable(
-                                    enabled = interactive && action.enabled, role = Role.Button,
-                                    onClick = action.onClick, onLongClick = longClick,
-                                ),
+                            target.size(40.dp).semantics {
+                                contentDescription = action.contentDescription
+                                if (ownsMenuGesture && longClick != null) onLongClick(action = { longClick(); true })
+                            }.combinedClickable(
+                                enabled = enabled, role = Role.Button,
+                                onClick = action.onClick, onLongClick = if (ownsMenuGesture) null else longClick,
+                            ),
                             contentAlignment = Alignment.Center,
                         ) { action.content() }
                     }
