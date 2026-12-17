@@ -39,13 +39,21 @@ internal class DesktopMenuAnchorPortal(
     private val trace = external && java.lang.Boolean.getBoolean("winglass.qa.traceExternalForeground")
     private data class Layer(
         val surface: Surface, val topLeft: Offset, val livePlacement: (() -> ToolbarGlyphPlacement?)?,
+        val sourceLight: (() -> ToolbarSharedPress?)?,
     )
     private val layers = LinkedHashMap<Any, Layer>()
     private val ready = mutableStateMapOf<Any, Unit>()
     fun hasAll(keys: Set<Any>): Boolean = keys.isNotEmpty() && keys.all { it in ready }
+    fun paintsOwner(key: Any): Boolean = paintsInOverlay() && key in ready && acceptsKey(key)
+    fun externalOpeningLight(): ToolbarSharedPress? =
+        layers.entries.firstOrNull { paintsOwner(it.key) }?.value?.sourceLight?.invoke()
+    fun hasExternalOpeningLightOwner(): Boolean = layers.entries.any {
+        it.value.sourceLight != null && paintsOwner(it.key)
+    }
 
     fun capture(
         key: Any, scope: ContentDrawScope, origin: Offset,
+        sourceLight: (() -> ToolbarSharedPress?)? = null,
         livePlacement: (() -> ToolbarGlyphPlacement?)? = null,
     ): Boolean {
         val w = scope.size.width.roundToInt()
@@ -56,7 +64,7 @@ internal class DesktopMenuAnchorPortal(
             old?.close()
             Surface.makeRasterN32Premul(w, h)
         }
-        layers[key] = Layer(target, origin, livePlacement)
+        layers[key] = Layer(target, origin, livePlacement, sourceLight)
         target.canvas.clear(0)
         val canvas = scope.drawContext.canvas
         scope.drawContext.canvas = target.canvas.asComposeCanvas()
@@ -190,7 +198,9 @@ internal fun Modifier.retainMenuAnchorForeground(): Modifier {
 
 /** Capture only the explicitly registered header glyph, never the button material or layout. */
 @Composable
-internal fun Modifier.retainExternalMenuAnchorForeground(state: GlasmioMenuAnchorState, owner: Any): Modifier {
+internal fun Modifier.retainExternalMenuAnchorForeground(
+    state: GlasmioMenuAnchorState, owner: Any, light: (() -> ToolbarSharedPress?)? = null,
+): Modifier {
     val portal = state.foregroundPortalFor(owner) ?: return this
     val position = remember(portal, owner) { MenuAnchorPosition() }
     DisposableEffect(portal, owner) { onDispose { portal.release(owner) } }
@@ -201,7 +211,7 @@ internal fun Modifier.retainExternalMenuAnchorForeground(state: GlasmioMenuAncho
             portal.release(owner)
             drawContent()
         } else {
-            val retained = portal.capture(owner, this, origin) { coords?.let(::toolbarGlyphPlacement) }
+            val retained = portal.capture(owner, this, origin, sourceLight = light) { coords?.let(::toolbarGlyphPlacement) }
             if (!retained) portal.release(owner)
             // Only hand over the glyph after this draw actually produced a valid raster.
             if (!retained || !portal.paintsInOverlay()) drawContent()

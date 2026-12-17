@@ -154,7 +154,8 @@ internal fun DesktopLiquidMenu(
                         val g = DesktopMenuGeometry(m, placement.origin, toolbarOutline)
                         val light = toolbarLight?.invoke(g, dark)
                         if (traceToolbarLight && light != null) println(
-                            "TOP_MENU_PRESS ${light.center.x} ${light.center.y} ${light.opacity.y} ${m.sourceOpacity}",
+                            "${if (toolbarOutline == null) "EXTERNAL_MENU_PRESS" else "TOP_MENU_PRESS"} " +
+                                "${light.center.x} ${light.center.y} ${light.opacity.y} ${m.sourceOpacity}",
                         )
                         drawDesktopMenuFace(g.copy(toolbarPress = light), placement.coordinates, frame.takeIf { renderOptics },
                             dark, diffusion, fallback, gaussian)

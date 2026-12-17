@@ -41,6 +41,13 @@ private val pressedGroupedMenuGlassEffects = Array(2) { soft ->
     }
 }
 
+private val pressedStandaloneMenuGlassEffects = Array(2) { soft ->
+    Array(DesktopGlassMaxLevels + 1) { count ->
+        lazy { RuntimeEffect.makeForShader(desktopOpticalShader(count, menu = true,
+            smoothed = soft != 0, toolbarPress = true)) }
+    }
+}
+
 private val controlContentGlassEffects = Array(DesktopGlassMaxLevels + 1) { count ->
     lazy { RuntimeEffect.makeForShader(desktopOpticalShader(count, controlContent = true)) }
 }
@@ -127,7 +134,8 @@ internal fun DrawScope.drawGlass(
         toolbar?.affine != null -> affineToolbarGlassEffects[if (toolbar.press != null) 1 else 0][levels.size].value
         toolbar?.press != null -> toolbarPressGlassEffects[levels.size].value
         toolbar != null -> toolbarGlassEffects[levels.size].value
-        menu?.toolbarPress != null -> pressedGroupedMenuGlassEffects[if (menuGaussian == null) 0 else 1][levels.size].value
+        menu?.toolbarPress != null -> (if (menu.toolbarOutline == null) pressedStandaloneMenuGlassEffects
+            else pressedGroupedMenuGlassEffects)[if (menuGaussian == null) 0 else 1][levels.size].value
         menu?.toolbarOutline != null && menuGaussian != null -> groupedSmoothMenuGlassEffects[levels.size].value
         menu?.toolbarOutline != null -> groupedMenuGlassEffects[levels.size].value
         menu != null && menuGaussian != null -> smoothMenuGlassEffects[levels.size].value

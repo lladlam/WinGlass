@@ -24,7 +24,19 @@ internal data class ToolbarSharedPress(
 
 /** Like the upstream contact host, select one light, not a blend of one light per control. */
 internal fun strongestToolbarPress(run: List<ToolbarContactFrame>, density: Float, dark: Boolean): ToolbarSharedPress? {
-    if (run.size < 2 || !density.isFinite() || density <= 0f) return null
+    if (run.size < 2) return null
+    return selectToolbarPress(run, density, dark)
+}
+
+internal fun standaloneToolbarPress(
+    size: Size, point: Offset, progress: Float, dissipation: Float, density: Float, dark: Boolean,
+): ToolbarSharedPress? = selectToolbarPress(
+    listOf(ToolbarContactFrame(Unit, Rect(Offset.Zero, size), size, Offset(1f, 1f), point,
+        ToolbarContactPress(point, progress, dissipation))), density, dark,
+)?.relativeTo(Offset(size.width / 2f, size.height / 2f))
+
+private fun selectToolbarPress(run: List<ToolbarContactFrame>, density: Float, dark: Boolean): ToolbarSharedPress? {
+    if (!density.isFinite() || density <= 0f) return null
     val active = run.filter { it.pressCenter.isValid() && it.press?.progress?.isFinite() == true }
         .maxByOrNull { it.press?.progress ?: 0f } ?: return null
     val press = active.press ?: return null
@@ -82,19 +94,25 @@ internal class ToolbarMenuOpeningLight {
     private var acquired = false
     private var remaining = 1f
 
-    fun project(menu: DesktopMenuGeometry, capture: () -> ToolbarSharedPress?): ToolbarSharedPress? {
+    fun project(
+        menu: DesktopMenuGeometry, standaloneSize: Size? = null, capture: () -> ToolbarSharedPress?,
+    ): ToolbarSharedPress? {
+        val bounds = menu.outgoing?.takeUnless { it.isEmpty } ?: return null
         if (!acquired) {
             retained = capture()
             acquired = true
         }
         val light = retained ?: return null
-        remaining = minOf(remaining, menu.toolbarMix)
+        remaining = minOf(remaining,
+            if (standaloneSize == null) menu.toolbarMix else menu.frame.sourceOpacity.coerceIn(0f, 1f))
         if (remaining <= .001f) {
             retained = null
             return null
         }
-        val scale = menu.toolbarScale ?: return null
-        val center = menu.outgoing?.center ?: return null
+        val scale = if (standaloneSize == null) menu.toolbarScale ?: return null
+            else Offset(bounds.width / standaloneSize.width, bounds.height / standaloneSize.height)
+        if (!scale.isValid() || scale.x <= 0f || scale.y <= 0f) return null
+        val center = bounds.center
         fun scalePoint(p: Offset) = Offset(p.x * scale.x, p.y * scale.y)
         return light.copy(center = center + scalePoint(light.center), radius = scalePoint(light.radius),
             opacity = light.opacity * remaining, washBounds = Rect(

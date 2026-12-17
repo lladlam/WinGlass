@@ -151,6 +151,9 @@ fun GlasmioMenu(
     }
     DisposableEffect(externalPortal) { onDispose { externalPortal?.close() } }
     val activeExternalPortal = externalPortal.takeIf { borrowedScene != null && liquid && stack == null && refracting }
+    val externalLight = remember(activeExternalPortal, expanded || morphing.value) {
+        io.github.lladlam.winglass.ToolbarMenuOpeningLight()
+    }
     LaunchedEffect(menuAnchorState, expanded, activeExternalPortal) {
         if (expanded) menuAnchorState?.acquire(anchorOwner)
         menuAnchorState?.setDragEnabled(anchorOwner, expanded)
@@ -202,6 +205,11 @@ fun GlasmioMenu(
                                 toolbar.topPress(transfer.keys, density.density, dark)
                                     ?.relativeTo(groupedSource.bounds.center - groupedSource.hostOrigin)
                             }
+                        }
+                    } else if (activeExternalPortal != null) {
+                        { geometry, _ ->
+                            if (!activeExternalPortal.hasExternalOpeningLightOwner()) null
+                            else externalLight.project(geometry, source.size, activeExternalPortal::externalOpeningLight)
                         }
                     } else null,
                     drag = drag, rear = stack, renderOptics = refracting,

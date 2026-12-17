@@ -13,6 +13,11 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.clipPath
+import io.github.lladlam.winglass.drawDesktopButtonGlow
+import io.github.lladlam.winglass.standaloneToolbarPress
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -525,6 +530,9 @@ private fun HeaderGroups(groups: List<GlasmioHeaderGroup>, interactive: Boolean 
                         val scope = rememberCoroutineScope()
                         val press = remember(foregroundOwner, scope) { DesktopButtonMotion(scope) }
                         val refracts = LocalGlassAppearance.current.usesRefraction
+                        val dark = LocalGlassColors.current.isDark
+                        val density = LocalDensity.current
+                        val trace = remember { java.lang.Boolean.getBoolean("winglass.qa.traceExternalForeground") }
                         LaunchedEffect(refracts, ownsMenuGesture) {
                             if (!refracts || !ownsMenuGesture) press.cancel()
                         }
@@ -539,7 +547,19 @@ private fun HeaderGroups(groups: List<GlasmioHeaderGroup>, interactive: Boolean 
                             else Modifier.glasmioMenuAnchor(anchor)
                         } ?: Modifier
                         Box(
-                            target.size(40.dp).semantics {
+                            target.size(40.dp).drawWithContent {
+                                if (ownsMenuGesture && refracts && press.glowProgress > .001f &&
+                                    action.menuAnchor?.foregroundPortalFor(foregroundOwner)?.paintsOwner(foregroundOwner) != true
+                                ) {
+                                    val shape = Path().apply { addOval(androidx.compose.ui.geometry.Rect(
+                                        androidx.compose.ui.geometry.Offset.Zero, size)) }
+                                    clipPath(shape) {
+                                        drawDesktopButtonGlow(press.position, press.glowProgress, press.dissipationProgress, dark, null)
+                                    }
+                                    if (trace) println("EXTERNAL_SOURCE_PRESS ${press.glowProgress} ${press.position.x} ${press.position.y}")
+                                }
+                                drawContent()
+                            }.semantics {
                                 contentDescription = action.contentDescription
                                 if (ownsMenuGesture && longClick != null) onLongClick(action = { longClick(); true })
                             }.combinedClickable(
@@ -553,11 +573,16 @@ private fun HeaderGroups(groups: List<GlasmioHeaderGroup>, interactive: Boolean 
                                 Box(Modifier.graphicsLayer {
                                     val side = 40.dp.toPx()
                                     val pose = desktopButtonTransform(androidx.compose.ui.geometry.Size(side, side),
-                                        density, if (refracts) press.pressProgress else 0f,
+                                        this.density, if (refracts) press.pressProgress else 0f,
                                         androidx.compose.ui.geometry.Offset.Zero, false)
                                     scaleX = pose.scaleX
                                     scaleY = pose.scaleY
-                                }.retainExternalMenuAnchorForeground(anchor, foregroundOwner)) { action.content() }
+                                }.retainExternalMenuAnchorForeground(anchor, foregroundOwner) {
+                                    val side = with(density) { 40.dp.toPx() }
+                                    if (!refracts) null else standaloneToolbarPress(
+                                        androidx.compose.ui.geometry.Size(side, side), press.position, press.glowProgress,
+                                        press.dissipationProgress, density.density, dark)
+                                }) { action.content() }
                             } else action.content()
                         }
                     }
