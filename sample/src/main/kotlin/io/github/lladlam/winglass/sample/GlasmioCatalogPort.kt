@@ -37,6 +37,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
 import io.github.lladlam.winglass.scaffold.GlasmioTopNavigationSides
+import io.github.lladlam.winglass.scaffold.rememberGlasmioFlingBehavior
 import io.github.lladlam.winglass.scaffold.LocalGlasmioSidebarExpanded
 import io.github.lladlam.winglass.scaffold.LocalGlasmioSharedTopTabs
 import io.github.lladlam.winglass.scaffold.LocalGlasmioSharedTopNavigationSides
@@ -85,6 +86,8 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -342,10 +345,8 @@ private data class CatalogSearchAnchor(val window: IntSize, val bounds: Rect) {
                                 results = { insets ->
                                     Box(Modifier.fillMaxSize().background(LocalGlassColors.current.groupedBackground)
                                         .padding(insets)) {
-                                        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp)) {
-                                            PortSearchResults(query.text) { route ->
-                                                searching = false; restoreSidebarFocus = false; query = TextFieldValue(); open(route)
-                                            }
+                                        PortSearchResults(query.text) { route ->
+                                            searching = false; restoreSidebarFocus = false; query = TextFieldValue(); open(route)
                                         }
                                     }
                                     if (traceSearchMarker) Canvas(Modifier.fillMaxSize()) {
@@ -814,19 +815,44 @@ private fun portSceneTitle(
     }
 }
 
+// The Home card opens a browsing page, not a second search editor. The
+// floating navigation search keeps its own opener, draft and results state.
 @Composable private fun PortSearch(open: (String) -> Unit) {
-    var value by remember { mutableStateOf(TextFieldValue()) }
-    GlasmioSearchToolbar(value, { value = it }, {}, { value = TextFieldValue() }, "Cancel", "Search", autoFocus = false)
-    PortSearchResults(value.text, open)
+    PortSearchRows(remember { portCatalogEntries.filterNot { it.route == "Search" } }, open)
 }
 
 @Composable private fun PortSearchResults(query: String, open: (String) -> Unit) {
-    val term = query.trim()
-    val matches = portCatalogEntries.filter {
-        it.route != "Search" && listOf(it.title, it.route, it.subtitle).any { t -> t.contains(term, ignoreCase = true) }
+    val matches = remember(query) {
+        portCatalogEntries.filter { it.route != "Search" &&
+            portSidebarMatches(query, it.route, it.title, it.subtitle) }
     }
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().testTag("catalog-search-results"),
+        contentPadding = PaddingValues(horizontal = IosPageHorizontalPadding, vertical = 14.dp),
+        flingBehavior = rememberGlasmioFlingBehavior(),
+    ) {
+        if (matches.isEmpty()) {
+            item(key = "no-matching-components") {
+                val colors = LocalGlassColors.current
+                Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 56.dp)
+                    .testTag("catalog-search-no-results"), horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SfIcon(SfSymbol.Search, null, size = 30.dp, tint = colors.tertiaryContent)
+                    Text("No Results", style = IosTypography.title2.copy(textDirection = TextDirection.Content),
+                        textAlign = TextAlign.Center)
+                    Text("Try sliders, menus, or type.",
+                        style = IosTypography.subheadline.copy(textDirection = TextDirection.Content),
+                        color = colors.secondaryContent, textAlign = TextAlign.Center)
+                }
+            }
+        } else item(key = "matching-components") {
+            PortSearchRows(matches, open)
+        }
+    }
+}
+
+@Composable private fun PortSearchRows(matches: List<PortCatalogEntry>, open: (String) -> Unit) {
     GlasmioGroupedList {
-        if (matches.isEmpty()) GlasmioListRow("No Results", showTopSeparator = false)
         matches.forEachIndexed { index, entry ->
             GlasmioListRow(entry.title, subtitle = entry.subtitle, systemName = entry.icon,
                 showTopSeparator = index > 0, onClick = { open(entry.route) })

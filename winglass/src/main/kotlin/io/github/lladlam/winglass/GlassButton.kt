@@ -195,7 +195,10 @@ internal fun DesktopButtonSurface(
         // Draw after material and before the caption. OpticalGlassSurface clips to [shape].
         Box(Modifier.matchParentSize().drawWithContent {
             if (enabled && group?.menuTransfer?.let { member in it.keys && it.replacesLive } != true) {
-                if (hovered) drawRect(Brush.verticalGradient(listOf(
+                // The upstream material sample has press feedback, not the
+                // standard desktop button's hover wash. Keep its resting tone
+                // independent of pointer entry/exit and preserve keyboard focus.
+                if (material == null && hovered) drawRect(Brush.verticalGradient(listOf(
                     if (dark) Color.White.copy(alpha = .09f) else Color.Black.copy(alpha = .055f),
                     Color.Transparent,
                 )))
