@@ -10,15 +10,36 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
 import androidx.compose.ui.node.GlobalPositionAwareModifierNode
+import androidx.compose.ui.node.ObserverModifierNode
+import androidx.compose.ui.node.currentValueOf
+import androidx.compose.ui.node.observeReads
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.platform.InspectorInfo
+import io.github.lladlam.winglass.glass.render.Backdrop
 import io.github.lladlam.winglass.ui.DesktopMenuDragSession
+import io.github.lladlam.winglass.ui.GlasmioOverlayRegistry
+import io.github.lladlam.winglass.ui.LocalOverlays
 import io.github.lladlam.winglass.ui.desktopMenuAnchorGesture
+
+/** Render the external menu only within its anchor's original in-window scene. */
+internal data class MenuAnchorScene(
+    val overlay: GlasmioOverlayRegistry, val backdrop: Backdrop, val root: LayoutCoordinates,
+) {
+    fun owns(source: Backdrop): Boolean {
+        val coords = source.frame?.sourceCoordinates ?: return false
+        return overlay.owns(root) && coords.isAttached && coords.findRootCoordinates() === root
+    }
+}
 
 @Stable
 class GlasmioMenuAnchorState {
-    private val sources = LinkedHashMap<Any, Rect?>()
+    private data class Source(val bounds: Rect, val scene: MenuAnchorScene?)
+    private val sources = LinkedHashMap<Any, Source?>()
+    private var liveScene by mutableStateOf<MenuAnchorScene?>(null)
+    private var lastScene by mutableStateOf<MenuAnchorScene?>(null)
     internal var liveBounds by mutableStateOf<Rect?>(null)
         private set
     private var acquiredBy by mutableStateOf<Any?>(null)
@@ -30,9 +51,9 @@ class GlasmioMenuAnchorState {
     private var stayAtOriginal by mutableStateOf(false)
 
     internal fun bind(key: Any) { sources[key] = null; publish() }
-    internal fun place(key: Any, bounds: Rect) {
+    internal fun place(key: Any, bounds: Rect, scene: MenuAnchorScene? = null) {
         if (key !in sources) return
-        sources[key] = bounds.takeIf { it.isFinite && !it.isEmpty }
+        sources[key] = bounds.takeIf { it.isFinite && !it.isEmpty }?.let { Source(it, scene) }
         publish()
     }
     internal fun unbind(key: Any) {
@@ -42,10 +63,13 @@ class GlasmioMenuAnchorState {
     private fun publish() {
         // A departing page may still get late layout callbacks while the incoming
         // page owns the menu button. Last attachment wins, not last callback.
-        liveBounds = sources.values.lastOrNull()
+        val source = sources.values.lastOrNull()
+        liveBounds = source?.bounds
+        liveScene = source?.scene
         if (isAcquired) liveBounds?.let { bounds ->
             if (original == null) original = bounds
             lastUsable = bounds
+            lastScene = source?.scene
         }
     }
 
@@ -55,6 +79,7 @@ class GlasmioMenuAnchorState {
         acquiredBy = owner
         original = liveBounds
         lastUsable = liveBounds
+        lastScene = liveScene
         stayAtOriginal = false
     }
 
@@ -73,11 +98,14 @@ class GlasmioMenuAnchorState {
         acquiredBy = null
         original = null
         lastUsable = null
+        lastScene = null
         stayAtOriginal = false
     }
 
     internal fun renderBounds(open: Boolean): Rect? =
         if (!open && stayAtOriginal) original ?: liveBounds ?: lastUsable else liveBounds ?: lastUsable
+
+    internal fun renderScene(): MenuAnchorScene? = liveScene ?: lastScene
 
     /** Change only the in-flight closing geometry; never mutate the current placement. */
     fun closeToOriginalCenter() {
@@ -114,22 +142,37 @@ private data class GlasmioMenuAnchorElement(val state: GlasmioMenuAnchorState) :
 }
 
 private class GlasmioMenuAnchorNode(private var state: GlasmioMenuAnchorState) :
-    Modifier.Node(), GlobalPositionAwareModifierNode {
+    Modifier.Node(), GlobalPositionAwareModifierNode, CompositionLocalConsumerModifierNode, ObserverModifierNode {
     private var coordinates: LayoutCoordinates? = null
 
     override fun onAttach() { state.bind(this) }
     override fun onDetach() { state.unbind(this); coordinates = null }
     override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
         this.coordinates = coordinates
-        state.place(this, coordinates.boundsInWindow())
+        publish()
     }
+
+    override fun onObservedReadsChanged() { if (isAttached) publish() }
+
+    private fun publish() {
+        val coords = coordinates?.takeIf { it.isAttached } ?: return
+        var host: GlasmioOverlayRegistry? = null
+        var source: Backdrop? = null
+        observeReads {
+            host = currentValueOf(LocalOverlays)
+            source = currentValueOf(LocalBlurBackdrop)
+        }
+        val scene = host?.let { overlay -> source?.let { MenuAnchorScene(overlay, it, coords.findRootCoordinates()) } }
+        state.place(this, coords.boundsInWindow(), scene)
+    }
+
     fun update(next: GlasmioMenuAnchorState) {
         if (state === next) return
         if (isAttached) state.unbind(this)
         state = next
         if (isAttached) {
             state.bind(this)
-            coordinates?.takeIf { it.isAttached }?.let { state.place(this, it.boundsInWindow()) }
+            publish()
         }
     }
 }

@@ -60,6 +60,7 @@ import androidx.compose.ui.window.PopupProperties
 import io.github.lladlam.winglass.core.IosTypography
 import io.github.lladlam.winglass.core.LocalGlassColors
 import io.github.lladlam.winglass.glass.GlassSurface
+import io.github.lladlam.winglass.glass.GlasmioBackdropProvider
 import io.github.lladlam.winglass.glass.GlasmioMenuAnchorState
 import io.github.lladlam.winglass.glass.LocalBlurBackdrop
 import io.github.lladlam.winglass.glass.LocalGlassBackdrop
@@ -118,9 +119,21 @@ fun GlasmioMenu(
     val stack = LocalDesktopCascadeVisual.current
     val cascadeMetrics = LocalDesktopCascadeMetrics.current
     val paneTitle = LocalDesktopCascadeTitle.current
-    val refracting = backdrop.frame != null && appearance.liquidGlassEnabled && !appearance.reduceTransparency
-    val liquid = hasGlasmioOverlayHost() && (stack != null || refracting) &&
+    val originalHost = LocalOverlays.current
+    val borrowedScene = if (originalHost == null && appearance.liquidGlassEnabled && !appearance.reduceTransparency) {
+        menuAnchorState?.renderScene()?.takeIf { scene ->
+            scene.owns(scene.backdrop) && (backdrop.frame == null || scene.owns(backdrop))
+        }
+    } else null
+    val sceneBackdrop = if (backdrop.frame == null) borrowedScene?.backdrop ?: backdrop else backdrop
+    val refracting = sceneBackdrop.frame != null && appearance.liquidGlassEnabled && !appearance.reduceTransparency
+    val liquid = (originalHost != null || borrowedScene != null) && (stack != null || refracting) &&
         source != null && source.width > 0 && source.height > 0
+    if (remember { java.lang.Boolean.getBoolean("winglass.qa.traceMenuOwner") }) {
+        LaunchedEffect(expanded, liquid) {
+            if (expanded) println("MENU_OWNER ${if (liquid) "Liquid" else "Popup"} ${sceneBackdrop.frame != null} ${borrowedScene != null}")
+        }
+    }
     val isVisible = rememberUpdatedState(expanded && liquid)
     val acceptsDrag = rememberUpdatedState(expanded)
     val rowsInteractive = expanded && LocalDesktopCascadeItemInteractive.current
@@ -140,19 +153,24 @@ fun GlasmioMenu(
                 LocalDesktopMenuDrag provides drag,
             ) { anchor() }
         }
-        if (liquid) {
-            DesktopLiquidMenu(expanded, { onExpandedChange(false) }, backdrop, source,
-                forceBelowAnchor, centerHorizontally, start, maxHeight, onClosed = onMenuClosed, motion = motion, mounted = morphing,
-                maxWidth = cascadeMetrics?.width ?: 300.dp, padding = if (cascadeMetrics != null) CascadePadding else 6.dp,
-                pane = paneTitle, anchorPortal = anchorPortal.takeIf { refracting && stack == null },
-                drag = drag, rear = stack, renderOptics = refracting,
-            ) {
-                CompositionLocalProvider(
-                    LocalDesktopMenuDrag provides drag, LocalDesktopCascadeItemInteractive provides rowsInteractive,
+        if (liquid && source != null) {
+            val panel: @Composable () -> Unit = {
+                DesktopLiquidMenu(expanded, { onExpandedChange(false) }, sceneBackdrop, source,
+                    forceBelowAnchor, centerHorizontally, start, maxHeight, onClosed = onMenuClosed, motion = motion, mounted = morphing,
+                    maxWidth = cascadeMetrics?.width ?: 300.dp, padding = if (cascadeMetrics != null) CascadePadding else 6.dp,
+                    pane = paneTitle, anchorPortal = anchorPortal.takeIf { refracting && stack == null },
+                    drag = drag, rear = stack, renderOptics = refracting,
                 ) {
-                    content(backdrop) { onExpandedChange(false) }
+                    CompositionLocalProvider(
+                        LocalDesktopMenuDrag provides drag, LocalDesktopCascadeItemInteractive provides rowsInteractive,
+                    ) {
+                        content(sceneBackdrop) { onExpandedChange(false) }
+                    }
                 }
             }
+            if (borrowedScene != null) CompositionLocalProvider(LocalOverlays provides borrowedScene.overlay) {
+                GlasmioBackdropProvider(sceneBackdrop, content = panel)
+            } else panel()
         } else if (menuAnchorState == null || source != null) GlassPopup(
             expanded, { onExpandedChange(false) }, backdrop, source.takeIf { menuAnchorState != null },
             preferredBelow = forceBelowAnchor, centerHorizontally = centerHorizontally,

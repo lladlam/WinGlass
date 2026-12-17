@@ -106,29 +106,63 @@ internal fun MenuAnchorFixture(dark: Boolean, rtl: Boolean, reduced: Boolean, ge
     }
 
 @Composable
-internal fun HeaderBackGestureFixture(dark: Boolean) = WinGlassTheme(dark = dark) {
-    var stack by remember { mutableStateOf(listOf("Library", "Collection", "Detail")) }
-    val motion = remember { GlasmioNavHeaderMotion("Detail") }
-    LaunchedEffect(stack) { println("HEADER_STACK " + stack.joinToString("/")) }
-    GlasmioNavigationBackMenu(
-        backStack = stack,
-        pageTitle = { it },
-        onBackStackChange = { updated -> stack = updated; motion.finish(updated.last()) },
-    ) { action ->
-        GlasmioNavigationScaffold(motion, header = { key ->
-            val name = key.toString()
-            val original = action(name)
-            GlasmioHeaderSpec(name, leading = if (name == stack.first()) emptyList() else listOf(
-                GlasmioHeaderGroup("back", listOf(original.copy(content = {
-                    Box(Modifier.onGloballyPositioned {
-                        val r = it.boundsInWindow()
-                        println("HEADER_BACK $name ${r.center.x} ${r.center.y}")
-                    }) { original.content() }
-                }))),
-            ))
-        }) { padding ->
-            Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
-                Text("${stack.last()} page")
+internal fun HeaderBackGestureFixture(dark: Boolean, optics: Boolean = false, reduced: Boolean = false,
+    rtl: Boolean = false) = WinGlassTheme(dark = dark, appearance = GlassAppearance(reduceTransparency = reduced)) {
+    CompositionLocalProvider(LocalLayoutDirection provides if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+        var stack by remember { mutableStateOf(listOf("Library", "Collection", "Detail")) }
+        var epoch by remember { mutableIntStateOf(0) }
+        var alternate by remember { mutableStateOf(false) }
+        val drawings = remember { java.util.concurrent.atomic.AtomicInteger() }
+        val motion = remember { GlasmioNavHeaderMotion("Detail") }
+        LaunchedEffect(stack) { println("HEADER_STACK " + stack.joinToString("/")) }
+        LaunchedEffect(epoch) {
+            if (!optics || epoch == 0) return@LaunchedEffect
+            delay(2500)
+            alternate = !alternate
+            println("HEADER_PALETTE $alternate")
+        }
+        LaunchedEffect(optics) {
+            if (optics) while (true) {
+                println("HEADER_DRAW ${drawings.get()}")
+                delay(350)
+            }
+        }
+        GlasmioNavigationBackMenu(
+            backStack = stack,
+            pageTitle = { it },
+            onBackStackChange = { updated -> stack = updated; motion.finish(updated.last()) },
+        ) { action ->
+            GlasmioNavigationScaffold(motion, header = { key ->
+                val name = key.toString()
+                val original = action(name)
+                GlasmioHeaderSpec(name, leading = if (name == stack.first()) emptyList() else listOf(
+                    GlasmioHeaderGroup("back", listOf(original.copy(
+                        onLongClick = {
+                            original.onLongClick?.invoke()
+                            if (optics) epoch++
+                        },
+                        content = {
+                            Box(Modifier.onGloballyPositioned {
+                                val r = it.boundsInWindow()
+                                println("HEADER_BACK $name ${r.center.x} ${r.center.y}")
+                            }) { original.content() }
+                        },
+                    ))),
+                ))
+            }) { padding ->
+                if (optics) Canvas(Modifier.fillMaxSize()) {
+                    drawings.incrementAndGet()
+                    val phase = alternate
+                    if (phase) drawRect(Color(0xff225bc3)) else drawRect(Color(0xffd7e67a))
+                    val step = 31.dp.toPx()
+                    for (i in 0..(size.width / step).toInt()) {
+                        drawRect(if (phase) Color(0xfffa3c9e) else Color(0xff4f3492),
+                            Offset(i * step, 0f), androidx.compose.ui.geometry.Size(step * .54f, size.height))
+                    }
+                }
+                Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
+                    Text("${stack.last()} page")
+                }
             }
         }
     }

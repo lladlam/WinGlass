@@ -24,6 +24,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
@@ -32,22 +35,34 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 
-private class OverlayEntry(
+internal class OverlayEntry(
     val canOwnFocus: () -> Boolean,
     val draw: @Composable BoxScope.(Boolean) -> Unit,
 )
-private val LocalOverlays = staticCompositionLocalOf<MutableList<OverlayEntry>?> { null }
+/** A composable overlay destination cannot be borrowed across independent roots. */
+internal class GlasmioOverlayRegistry {
+    val entries = mutableStateListOf<OverlayEntry>()
+    private var coordinates: LayoutCoordinates? = null
+
+    fun place(value: LayoutCoordinates) { coordinates = value }
+    fun owns(root: LayoutCoordinates): Boolean {
+        val owner = coordinates ?: return false
+        return owner.isAttached && root.isAttached && owner.findRootCoordinates() === root
+    }
+}
+
+internal val LocalOverlays = staticCompositionLocalOf<GlasmioOverlayRegistry?> { null }
 
 @Composable
 internal fun hasGlasmioOverlayHost(): Boolean = LocalOverlays.current != null
 
 @Composable
 internal fun GlasmioOverlayHost(modifier: Modifier, content: @Composable BoxScope.() -> Unit) {
-    val overlays = remember { mutableStateListOf<OverlayEntry>() }
+    val overlays = remember { GlasmioOverlayRegistry() }
     CompositionLocalProvider(LocalOverlays provides overlays) {
-        Box(modifier, propagateMinConstraints = true) {
+        Box(modifier.onGloballyPositioned(overlays::place), propagateMinConstraints = true) {
             content()
-            val mounted = overlays.toList()
+            val mounted = overlays.entries.toList()
             // An exiting submenu stays mounted while its glass morph settles,
             // and non-interactive overlays (e.g. a magnifier) can sit above a menu.
             // They must not prevent the next active pane from reclaiming keyboard focus.
@@ -93,8 +108,8 @@ internal fun GlasmioOverlay(
             }
         }
         DisposableEffect(overlays, entry) {
-            overlays.add(entry)
-            onDispose { overlays.remove(entry) }
+            overlays.entries.add(entry)
+            onDispose { overlays.entries.remove(entry) }
         }
     }
 }
