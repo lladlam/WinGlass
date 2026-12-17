@@ -1,6 +1,7 @@
 // Ported from Glasmio (c0c1950), copyright 2026 NEORUAA, Apache-2.0.
 package io.github.lladlam.winglass.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
@@ -19,7 +20,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawOutline
@@ -37,7 +43,9 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
+import io.github.lladlam.winglass.core.DefaultGlassDiffusion
 import io.github.lladlam.winglass.core.LocalGlassAppearance
+import io.github.lladlam.winglass.core.normalizeGlassDiffusion
 import io.github.lladlam.winglass.core.LocalGlassColors
 import io.github.lladlam.winglass.core.swipeBackExcluded
 import io.github.lladlam.winglass.glass.*
@@ -204,6 +212,7 @@ internal fun DesktopGlasmioSlider(
     enabled: Boolean = true,
     backdrop: Backdrop = LocalGlassBackdrop.current,
     onValueChangeFinished: (() -> Unit)? = null,
+    diffusionStyle: Boolean = false,
 ) {
     require(value.isFinite()) { "Slider value must be finite." }
     require(valueRange.start.isFinite() && valueRange.endInclusive.isFinite() &&
@@ -231,12 +240,16 @@ internal fun DesktopGlasmioSlider(
     }
     var dragging by remember(valueRange, enabled) { mutableStateOf(false) }
     val displayedValue = if (dragging) dragValue else currentValue
+    val keyCursor = if (diffusionStyle) remember { DiffusionKeyboardCursor(displayedValue) } else null
+    if (keyCursor != null) SideEffect { keyCursor.sync(displayedValue) }
     val updateValue by rememberUpdatedState<(Float) -> Unit> { next ->
-        val target = next.coerceIn(valueRange)
+        val target = if (diffusionStyle) snapDesktopDiffusion(next) else next.coerceIn(valueRange)
         val previous = if (dragging) dragValue else currentValue
         if (dragging) dragValue = target
+        keyCursor?.sync(target)
         if (target != previous) currentOnValueChange(target)
     }
+    val focus = remember { FocusRequester() }
     val keyboardLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
     val progress = {
         (displayedValue - valueRange.start) / (valueRange.endInclusive - valueRange.start)
@@ -246,9 +259,23 @@ internal fun DesktopGlasmioSlider(
         modifier
             .swipeBackExcluded(enabled)
             .fillMaxWidth()
-            .height(40.dp)
+            .height(if (diffusionStyle) 52.dp else 40.dp)
+            .then(if (diffusionStyle) Modifier.focusRequester(focus) else Modifier)
             .onKeyEvent { event ->
                 if (!currentEnabled || event.type != KeyEventType.KeyDown) return@onKeyEvent false
+                if (keyCursor != null) {
+                    // A burst of keys can arrive before the caller's next
+                    // composition. Advance from the last accepted key, not
+                    // the value captured by the previous frame.
+                    val before = keyCursor.value
+                    val next = keyCursor.advance(keyboardLtr, event.key) ?: return@onKeyEvent false
+                    if (next != before) {
+                        if (dragging) dragValue = next
+                        currentOnValueChange(next)
+                        currentOnValueChangeFinished?.invoke()
+                    }
+                    return@onKeyEvent true
+                }
                 val direction = keyboardLtr
                 val fraction = sliderKeyboardFraction(progress(), direction, event.key) ?: return@onKeyEvent false
                 val target = lerp(valueRange.start, valueRange.endInclusive, fraction)
@@ -266,7 +293,7 @@ internal fun DesktopGlasmioSlider(
                     if (!enabled || !requested.isFinite()) {
                         false
                     } else {
-                        val target = requested.coerceIn(valueRange)
+                        val target = if (diffusionStyle) snapDesktopDiffusion(requested) else requested.coerceIn(valueRange)
                         if (target == displayedValue) {
                             false
                         } else {
@@ -312,9 +339,15 @@ internal fun DesktopGlasmioSlider(
             dragging = false
             animation.release()
         }
-        Box(
-            Modifier.fillMaxWidth(),
-        ) {
+        val lifted = appearance.usesRefraction && animation.pressProgress > 0f
+        val localTrack = if (diffusionStyle && lifted) rememberDesktopRasterPlane("DIFFUSION_TRACK") else null
+        if (diffusionStyle) {
+            val trackSurface = if (localTrack != null) Modifier.desktopRasterPlane(localTrack)
+                .background(colors.elevatedBackground) else Modifier
+            Canvas(Modifier.fillMaxSize().then(trackSurface)) {
+                drawDiffusionTrack(track, accent, progress(), thumbWidthPx, ltr)
+            }
+        } else Box(Modifier.fillMaxWidth()) {
             Box(
                 Modifier
                     .background(track, ConvexCapsule)
@@ -336,9 +369,10 @@ internal fun DesktopGlasmioSlider(
             .offset { IntOffset(((trackWidth - thumbWidthPx) * progress()).roundToInt(), 0) }
             .alpha(if (enabled) 1f else .45f)
             .size(37.dp, 24.dp)
-        if (appearance.usesRefraction && animation.pressProgress > 0f) {
+        if (lifted) {
             GlassControlLens(NativeControlLensStyle.SliderThumb, animation.pressProgress,
-                thumb.desktopControlLensGeometry(NativeControlLensStyle.SliderThumb, { animation.pressProgress }), backdrop, Color.White) {}
+                thumb.desktopControlLensGeometry(NativeControlLensStyle.SliderThumb, { animation.pressProgress }),
+                localTrack?.sceneBackdrop ?: backdrop, Color.White) {}
         } else Box(thumb.background(Color.White, ConvexCapsule)
             .border(1.dp, Color.Black.copy(alpha = .12f), ConvexCapsule))
         // Use a stationary input surface. Measuring deltas in the translated thumb's
@@ -349,6 +383,7 @@ internal fun DesktopGlasmioSlider(
                     if (!enabled) return@pointerInput
                     awaitEachGesture {
                         val down = awaitFirstDown()
+                        if (diffusionStyle) focus.requestFocus()
                         animation.press()
                         try {
                             awaitHorizontalControlGesture(
@@ -372,6 +407,43 @@ internal fun DesktopGlasmioSlider(
                 },
         )
     }
+}
+
+private fun DrawScope.drawDiffusionTrack(track: Color, accent: Color, progress: Float, thumbWidth: Int, ltr: Boolean) {
+    val height = 6.dp.toPx()
+    val top = (size.height - height) / 2f
+    val radius = CornerRadius(height / 2f)
+    drawRoundRect(track, Offset(0f, top), Size(size.width, height), radius)
+    val fill = size.width * progress
+    if (fill > 0f) {
+        drawRoundRect(accent, Offset(if (ltr) 0f else size.width - fill, top), Size(fill, height), radius)
+    }
+    val dot = 1.5.dp.toPx()
+    for (detent in diffusionDetents) {
+        val center = diffusionMarkerCenter(size.width, thumbWidth.toFloat(), detent, ltr)
+        drawCircle(track, dot, Offset(center, top + height + 4.dp.toPx() + dot))
+    }
+}
+private val diffusionDetents = floatArrayOf(0f, .5f, 1f)
+
+internal fun diffusionMarkerCenter(width: Float, thumbWidth: Float, value: Float, ltr: Boolean): Float {
+    val distance = thumbWidth / 2f + (width - thumbWidth).coerceAtLeast(0f) * value
+    return if (ltr) distance else width - distance
+}
+
+internal fun snapDesktopDiffusion(value: Float): Float {
+    val normalized = normalizeGlassDiffusion(value)
+    return if (kotlin.math.abs(normalized - DefaultGlassDiffusion) < .02f) DefaultGlassDiffusion else normalized
+}
+
+internal class DiffusionKeyboardCursor(initial: Float) {
+    var value: Float = normalizeGlassDiffusion(initial)
+        private set
+
+    fun sync(value: Float) { this.value = normalizeGlassDiffusion(value) }
+
+    fun advance(ltr: Boolean, key: Key): Float? =
+        sliderKeyboardFraction(value, ltr, key)?.let { snapDesktopDiffusion(it).also { next -> value = next } }
 }
 
 internal fun switchReleaseTarget(fraction: Float, dragged: Boolean, checked: Boolean): Float =

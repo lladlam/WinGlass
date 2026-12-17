@@ -73,6 +73,18 @@ fun GlasmioSlider(
     onValueChangeFinished: (() -> Unit)? = null,
 ) = DesktopGlasmioSlider(value, onValueChange, modifier, valueRange, enabled, backdrop, onValueChangeFinished)
 
+/** Calibration slider with Glasmio's marked optical track, scoped to Liquid Glass. */
+@Composable
+fun GlasmioDiffusionSlider(
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) = DesktopGlasmioSlider(
+    io.github.lladlam.winglass.core.normalizeGlassDiffusion(value), onValueChange,
+    modifier, enabled = enabled, diffusionStyle = true,
+)
+
 // Preserve the original WinGlass binary entry point; new callers use the full API.
 @Deprecated("Use the adaptive slider with discrete and thumbContent", level = DeprecationLevel.HIDDEN)
 @Composable

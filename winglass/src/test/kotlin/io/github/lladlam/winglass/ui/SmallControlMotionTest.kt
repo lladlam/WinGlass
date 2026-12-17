@@ -51,4 +51,31 @@ class SmallControlMotionTest {
             assertEquals(0f, motion.pressProgress, .001f)
         } finally { scope.cancel() }
     }
+    @org.junit.Test fun diffusionMarksMatchPointerTravelAndMirror() {
+        for (value in listOf(0f, .5f, 1f)) {
+            val left = diffusionMarkerCenter(237f, 37f, value, true)
+            val right = diffusionMarkerCenter(237f, 37f, value, false)
+            org.junit.Assert.assertEquals(237f, left + right, .001f)
+            org.junit.Assert.assertEquals(value, sliderTrackFraction(left, 237, 37), .001f)
+            org.junit.Assert.assertEquals(value, 1f - sliderTrackFraction(right, 237, 37), .001f)
+        }
+        org.junit.Assert.assertEquals(.5f, snapDesktopDiffusion(.49f), .001f)
+        org.junit.Assert.assertEquals(.42f, snapDesktopDiffusion(.42f), .001f)
+        org.junit.Assert.assertEquals(.5f, snapDesktopDiffusion(Float.NaN), .001f)
+    }
+
+    @org.junit.Test fun diffusionKeyboardBurstDoesNotWaitForRecomposition() {
+        for (ltr in listOf(true, false)) {
+            val cursor = DiffusionKeyboardCursor(1f)
+            val towardClear = if (ltr) androidx.compose.ui.input.key.Key.DirectionLeft else androidx.compose.ui.input.key.Key.DirectionRight
+            repeat(5) { cursor.advance(ltr, towardClear) }
+            org.junit.Assert.assertEquals(.75f, cursor.value, .001f)
+            cursor.advance(ltr, androidx.compose.ui.input.key.Key.MoveHome)
+            org.junit.Assert.assertEquals(0f, cursor.value, .001f)
+            cursor.sync(.5f)
+            cursor.advance(ltr, towardClear)
+            org.junit.Assert.assertEquals(.45f, cursor.value, .001f)
+        }
+    }
+
 }

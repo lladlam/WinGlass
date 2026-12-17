@@ -25,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -42,6 +43,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
@@ -64,7 +66,7 @@ import io.github.lladlam.winglass.scaffold.rememberGlasmioFlingBehavior
 import io.github.lladlam.winglass.ui.GlasmioButton
 import io.github.lladlam.winglass.ui.GlasmioButtonSize
 import io.github.lladlam.winglass.ui.GlasmioCard
-import io.github.lladlam.winglass.ui.GlasmioSlider
+import io.github.lladlam.winglass.ui.GlasmioDiffusionSlider
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -94,11 +96,6 @@ internal fun liquidVisibleLetters(distance: Float, threshold: Float, unlocked: B
         .coerceIn(0, LiquidSecret.lastIndex)
 }
 
-internal fun snapLiquidDiffusion(value: Float): Float {
-    val normalized = normalizeGlassDiffusion(value)
-    return if (abs(normalized - DefaultGlassDiffusion) < 0.02f) DefaultGlassDiffusion else normalized
-}
-
 internal fun liquidDiffusionLabel(value: Float): String {
     val normalized = normalizeGlassDiffusion(value)
     return when {
@@ -122,15 +119,15 @@ internal fun GlasmioLiquidGlassDemo(diffusion: Float, onDiffusion: (Float) -> Un
         GlasmioCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Material diffusion", style = IosTypography.headline)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                Row(Modifier.fillMaxWidth().height(52.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    GlasmioButton({ onDiffusion(0f) }, enabled = enabled, size = GlasmioButtonSize.Small) { Text("Clear") }
-                    GlasmioSlider(normalizeGlassDiffusion(diffusion), { onDiffusion(snapLiquidDiffusion(it)) },
+                    DiffusionEndpoint("Clear", tinted = false, enabled = enabled) { onDiffusion(0f) }
+                    GlasmioDiffusionSlider(diffusion, onDiffusion,
                         Modifier.weight(1f).testTag("liquid-glass-diffusion-slider").semantics {
                             contentDescription = "Material diffusion"
                             stateDescription = if (enabled) liquidDiffusionLabel(diffusion) else "Reduce Transparency is on"
                         }, enabled = enabled)
-                    GlasmioButton({ onDiffusion(1f) }, enabled = enabled, size = GlasmioButtonSize.Small) { Text("Tinted") }
+                    DiffusionEndpoint("Tinted", tinted = true, enabled = enabled) { onDiffusion(1f) }
                 }
                 Text(if (enabled) liquidDiffusionLabel(diffusion) else "Unavailable with Reduce Transparency",
                     color = colors.secondaryContent, style = IosTypography.footnote)
@@ -138,6 +135,29 @@ internal fun GlasmioLiquidGlassDemo(diffusion: Float, onDiffusion: (Float) -> Un
         }
         Text("Desktop illustrations are procedural interpretations, not Apple photography.",
             color = colors.secondaryContent, style = IosTypography.footnote, modifier = Modifier.padding(bottom = 16.dp))
+    }
+}
+
+/** Original vector endpoint silhouettes; no system or Apple artwork required. */
+@Composable
+private fun DiffusionEndpoint(label: String, tinted: Boolean, enabled: Boolean, click: () -> Unit) {
+    val ink = LocalGlassColors.current.secondaryContent
+    Box(Modifier.size(40.dp)
+        .testTag("diffusion-endpoint-" + if (tinted) "tinted" else "clear")
+        .semantics { contentDescription = label }
+        .clickable(enabled = enabled, role = Role.Button, onClick = click),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.size(22.dp).alpha(if (enabled) 1f else .45f)) {
+            val unit = size.width / 22f
+            val stroke = Stroke(1.25f * unit)
+            drawRoundRect(ink, Offset(1.5f * unit, 5f * unit), Size(19f * unit, 13.5f * unit),
+                CornerRadius(3f * unit), style = stroke)
+            val pillOrigin = Offset(5.5f * unit, 8.25f * unit)
+            val pillSize = Size(11f * unit, 7f * unit)
+            if (tinted) drawRoundRect(ink, pillOrigin, pillSize, CornerRadius(3.5f * unit))
+            else drawRoundRect(ink, pillOrigin, pillSize, CornerRadius(3.5f * unit), style = stroke)
+        }
     }
 }
 

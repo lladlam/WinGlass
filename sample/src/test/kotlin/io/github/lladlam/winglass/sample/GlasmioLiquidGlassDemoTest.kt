@@ -35,8 +35,7 @@ class GlasmioLiquidGlassDemoTest {
     }
 
     @Test
-    fun diffusionUsesDetentAndNamedEnds() {
-        assertEquals(DefaultGlassDiffusion, snapLiquidDiffusion(DefaultGlassDiffusion + .01f))
+    fun diffusionUsesNamedEndsAndPercentages() {
         assertEquals("Default", liquidDiffusionLabel(DefaultGlassDiffusion))
         assertEquals("Clear", liquidDiffusionLabel(0f))
         assertEquals("Tinted", liquidDiffusionLabel(1f))
