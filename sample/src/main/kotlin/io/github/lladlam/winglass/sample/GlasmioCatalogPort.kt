@@ -351,7 +351,7 @@ private data class CatalogSearchAnchor(val window: IntSize, val bounds: Rect) {
                                     ),
                                     // Scaffold outer padding already reserves the measured sidebar once.
                                     LocalGlasmioSidebarInsets provides WindowInsets(0, 0, 0, 0),
-                                ) { PortCatalogPage(page, tabs, prefs, ::update, navigation) }
+                                ) { PortCatalogPage(page, prefs, ::update, navigation) }
                             }
                         }
                     }
@@ -599,7 +599,6 @@ private fun portSceneTitle(
 
 @Composable private fun PortCatalogPage(
     page: PortCatalogDestination,
-    tabs: List<GlasmioTabItem<String>>,
     prefs: PortDemoPrefs,
     update: (PortDemoPrefs) -> Unit,
     navigation: PortCatalogNavigation,
@@ -619,18 +618,7 @@ private fun portSceneTitle(
                 GlasmioMaterialsDemo()
             }
             "Controls" -> PortPage("Controls", back) { GlasmioControlsDemo() }
-            "Navigation" -> PortPage("Navigation", back) {
-                var demoTab by rememberSaveable { mutableStateOf("Home") }
-                GlasmioScrollableTabRow(tabs.map { it.key to it.label }, demoTab, { demoTab = it })
-                GlasmioNavigationBar(tabs, demoTab, { demoTab = it })
-                GlasmioTopBar(demoTab, subtitle = "Tabs and toolbars",
-                    navigation = { GlasmioIconButton("chevron.left", "Back", { demoTab = "Home" }) },
-                    actions = { GlasmioIconButton("ellipsis", "More", { demoTab = "Search" }) })
-                GlasmioBottomToolbar {
-                    GlasmioIconButton("house", "Home", { demoTab = "Home" })
-                    GlasmioIconButton("magnifyingglass", "Search", { demoTab = "Search" })
-                }
-            }
+            "Navigation" -> GlasmioNavigationDemo(back)
             "Lists" -> PortBoundedPage("Lists", back) { GlasmioListDemo() }
             "Menus" -> PortBoundedPage("Menus", back) {
                 GlasmioMenusDemo(prefs.dark) { update(prefs.copy(dark = it)) }
