@@ -647,7 +647,7 @@ private fun portSceneTitle(
             }
             "Sheets" -> PortPage("Sheets", back) { PortSheets() }
             "Text Styles and Dynamic Type" -> PortTypography(active, back)
-            "Text Editing" -> PortBoundedPage(active, back) { GlasmioTextEditingDemo() }
+            "Text Editing" -> GlasmioTextEditingPage(title = active, onBack = back)
             "Messages" -> PortBoundedPage("Messages", back) { GlasmioMessageBubblesDemo() }
             "Liquid Glass" -> PortBoundedPage(active, back) {
                 GlasmioLiquidGlassDemo(prefs.diffusion) { update(prefs.copy(diffusion = it)) }

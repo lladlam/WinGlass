@@ -1,11 +1,13 @@
 package io.github.lladlam.winglass.sample
 
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.Text
@@ -35,6 +37,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.lladlam.winglass.glass.LocalBlurBackdrop
 import io.github.lladlam.winglass.glass.render.Backdrop
+import io.github.lladlam.winglass.scaffold.GlasmioPinnedPage
+import io.github.lladlam.winglass.scaffold.rememberGlasmioHeaderScrollEdgeState
 import io.github.lladlam.winglass.core.IosTypography
 import io.github.lladlam.winglass.core.LocalGlassColors
 import io.github.lladlam.winglass.ui.GlasmioAlertButtonSpec
@@ -48,17 +52,40 @@ import io.github.lladlam.winglass.ui.GlasmioTextSelectionMenu
 import io.github.lladlam.winglass.ui.GlasmioTextSelectionHost
 import io.github.lladlam.winglass.ui.GlasmioTextSelectionLabels
 
+@Composable
+internal fun GlasmioTextEditingPage(title: String, onBack: () -> Unit) {
+    val colors = LocalGlassColors.current
+    val scroll = rememberScrollState()
+    val edge = rememberGlasmioHeaderScrollEdgeState(scroll)
+    GlasmioPinnedPage(
+        title = title,
+        scrollBarState = scroll,
+        onNavigateBack = onBack,
+        backgroundColor = if (colors.isDark) Color.Black else Color.White,
+        topBarBlurProgressProvider = { edge.value },
+    ) { padding ->
+        GlasmioTextEditingDemo(
+            modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding),
+            scroll = scroll,
+            fillViewport = true,
+        )
+    }
+}
+
 /** Glasmio c0c1950 TextEditingDemo (Apache-2.0), using the desktop clipboard.
  * Native Foundation owns the selection; the themed toolbar follows that selection.
  */
 @Suppress("DEPRECATION")
 @Composable
-internal fun GlasmioTextEditingDemo() {
+internal fun GlasmioTextEditingDemo(
+    modifier: Modifier = Modifier.fillMaxWidth(),
+    scroll: ScrollState = rememberScrollState(),
+    fillViewport: Boolean = false,
+) {
     val colors = LocalGlassColors.current
     val clipboard = LocalClipboardManager.current
     val backdrop = LocalBlurBackdrop.current
     val value = rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("Hello World")) }
-    val scroll = rememberScrollState()
     val extensions = textEditingDemoActions(value, backdrop)
     var commandBounds by remember { mutableStateOf<Rect?>(null) }
     var showMenu by remember { mutableStateOf(false) }
@@ -78,23 +105,30 @@ internal fun GlasmioTextEditingDemo() {
         if (!current.selection.collapsed) clipboard.setText(current.annotatedString.subSequence(current.selection.min, current.selection.max))
     }
 
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        // Desktop fallback remains reachable without a text selection or touch gesture.
         GlasmioButton(
             onClick = { showMenu = true },
             modifier = Modifier.onGloballyPositioned { commandBounds = it.boundsInWindow() },
         ) { Text("Edit Menu") }
-        Box(Modifier.fillMaxWidth().height(320.dp).background(if (colors.isDark) Color.Black else Color.White)) {
-            GlasmioTextSelectionHost(labels = GlasmioTextSelectionLabels(), additionalItems = extensions.items, backdrop = backdrop) {
+        val viewport = if (fillViewport) Modifier.fillMaxWidth().weight(1f)
+            else Modifier.fillMaxWidth().height(320.dp).background(if (colors.isDark) Color.Black else Color.White)
+        val field = if (fillViewport) Modifier.fillMaxSize().portObservedScroll(scroll) else Modifier.fillMaxWidth()
+        GlasmioTextSelectionHost(
+            modifier = viewport,
+            labels = GlasmioTextSelectionLabels(),
+            additionalItems = extensions.items,
+            backdrop = backdrop,
+        ) {
             GlasmioEditableText(
                 value = value.value,
                 onValueChange = { value.value = it },
                 scrollState = scroll,
                 textStyle = IosTypography.body.copy(color = colors.content, lineHeight = 20.sp),
                 singleLine = false,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 16.dp)
+                modifier = field.padding(horizontal = 4.dp, vertical = 16.dp)
                     .semantics { contentDescription = "Editable text" },
             )
-            }
         }
     }
     commandBounds?.let { bounds ->
