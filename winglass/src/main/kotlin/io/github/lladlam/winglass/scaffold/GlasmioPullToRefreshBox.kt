@@ -18,6 +18,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,6 +40,9 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.progressBarRangeInfo
@@ -85,9 +90,16 @@ fun GlasmioPullToRefreshBox(
     val motion = remember { RefreshMotion() }
     val density = LocalDensity.current.density
     val currentRefresh = rememberUpdatedState(onRefresh)
-    val releaseObserver = remember(motion, density) {
+    val input = remember { RefreshInput() }
+    val revealFraction = {
+        // The first wheel event can reach the old enabled modifier before recomposition.
+        // Do not expose any pull it started. Explicit refresh and its exit still animate.
+        if (input.wheel && !isRefreshing && !motion.active.value) 0f else state.distanceFraction
+    }
+    val releaseObserver = remember(motion, density, input) {
         object : NestedScrollConnection {
             override suspend fun onPreFling(available: Velocity): Velocity {
+                if (input.wheel) return Velocity.Zero
                 // UIKit measures vertical velocity in points per millisecond.
                 val pointsPerMillis = abs(available.y) / (density * 1000f)
                 motion.releaseStiffness = (pointsPerMillis * 48.333333f).coerceIn(5f, 150f)
@@ -98,28 +110,48 @@ fun GlasmioPullToRefreshBox(
     Box(
         modifier
             .clipToBounds()
+            .pointerInput(input) {
+                awaitPointerEventScope {
+                    while (true) {
+                        // Both wheels and physical drags are UserInput in nested scrolling.
+                        // Observe the original event without consuming the child's scroll.
+                        when (awaitPointerEvent(PointerEventPass.Initial).type) {
+                            PointerEventType.Scroll -> input.wheel = true
+                            PointerEventType.Press -> input.wheel = false
+                        }
+                    }
+                }
+            }
             .nestedScroll(releaseObserver)
             .pullToRefresh(
                 isRefreshing = isRefreshing,
                 state = state,
-                enabled = !isRefreshing,
+                enabled = !isRefreshing && !input.wheel,
                 threshold = RefreshReveal,
                 onRefresh = {
-                    motion.pendingPopStiffness.floatValue = motion.releaseStiffness
-                    currentRefresh.value()
+                    // A wheel fling may still release previously accumulated distance
+                    // even when the modifier's enabled flag has already changed.
+                    if (!input.wheel) {
+                        motion.pendingPopStiffness.floatValue = motion.releaseStiffness
+                        currentRefresh.value()
+                    }
                 },
             ),
     ) {
         Box(
             Modifier.graphicsLayer {
-                translationY = state.distanceFraction.coerceAtLeast(0f) * RefreshReveal.roundToPx()
+                translationY = revealFraction().coerceAtLeast(0f) * RefreshReveal.roundToPx()
             },
             content = content,
         )
         Box(Modifier.matchParentSize().padding(indicatorPadding).clipToBounds()) {
-            RefreshRing(state, isRefreshing, motion, Modifier.align(Alignment.TopCenter))
+            RefreshRing(state, revealFraction, isRefreshing, motion, Modifier.align(Alignment.TopCenter))
         }
     }
+}
+
+private class RefreshInput {
+    var wheel by mutableStateOf(false)
 }
 
 private class RefreshMotion {
@@ -133,6 +165,7 @@ private class RefreshMotion {
 @Composable
 private fun RefreshRing(
     state: PullToRefreshState,
+    revealFraction: () -> Float,
     isRefreshing: Boolean,
     motion: RefreshMotion,
     modifier: Modifier,
@@ -165,7 +198,7 @@ private fun RefreshRing(
         modifier
             .size(RefreshRingSize)
             .graphicsLayer {
-                val reveal = state.distanceFraction.coerceAtLeast(0f) * RefreshReveal.roundToPx()
+                val reveal = revealFraction().coerceAtLeast(0f) * RefreshReveal.roundToPx()
                 translationY = (reveal - size.height) / 2f
                 alpha = if (motion.active.value) {
                     (1f - motion.exit.value) * (reveal / size.height).coerceIn(0f, 1f)
@@ -182,7 +215,7 @@ private fun RefreshRing(
             spin = motion.spin,
             size = RefreshRingSize,
             color = LocalGlassColors.current.content,
-            pullFraction = { if (motion.active.value) null else state.distanceFraction },
+            pullFraction = { if (motion.active.value) null else revealFraction() },
             exitFraction = { motion.exit.value },
         )
     }
