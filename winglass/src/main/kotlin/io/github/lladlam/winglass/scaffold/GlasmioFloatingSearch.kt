@@ -1,6 +1,9 @@
 // Adapted for WinGlass from Glasmio, copyright 2026 NEORUAA (Apache-2.0).
 package io.github.lladlam.winglass.scaffold
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -13,10 +16,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.constrainHeight
@@ -35,6 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.key.Key
@@ -53,6 +61,7 @@ import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -116,11 +125,9 @@ fun GlasmioFloatingSearch(
         } else false
     }) {
         content()
-        if (active && query.text.isNotEmpty()) {
-            Box(Modifier.fillMaxSize()) {
-                val occupied = bottom + resultsBottomSpacing
-                results(if (topAligned) PaddingValues(top = occupied) else PaddingValues(bottom = occupied))
-            }
+        val occupied = bottom + resultsBottomSpacing
+        DesktopSearchResultsPlane(active, query.text.isNotEmpty()) {
+            results(if (topAligned) PaddingValues(top = occupied) else PaddingValues(bottom = occupied))
         }
         if (show) {
             val host = remember { SearchAnchor() }
@@ -151,6 +158,53 @@ fun GlasmioFloatingSearch(
         }
     }
 }
+
+/**
+ * Keep a paint-only frame during dismissal, not the caller's interactive results.
+ * The caller may clear its query in the same event that closes the editor.
+ */
+@Composable
+private fun DesktopSearchResultsPlane(
+    active: Boolean,
+    hasQuery: Boolean,
+    drawResults: @Composable BoxScope.() -> Unit,
+) {
+    val live = active && hasQuery
+    val alpha = animateFloatAsState(
+        if (live) 1f else 0f,
+        spring(stiffness = Spring.StiffnessMediumLow),
+        label = "SearchResultsOpacity",
+    )
+    val fading by remember(alpha) { derivedStateOf { alpha.value > .001f } }
+    if (active || fading) {
+        val layer = rememberGraphicsLayer()
+        val paint = remember { SearchResultsPaint() }
+        val trace = remember { java.lang.Boolean.getBoolean("winglass.qa.traceSearchResults") }
+        if (active && !live) SideEffect { paint.size = IntSize.Zero }
+        if (live || (!active && fading)) {
+            Box(Modifier.fillMaxSize()
+                // Alpha changes composite the retained list; they do not re-record it.
+                .graphicsLayer { this.alpha = alpha.value.coerceIn(0f, 1f) }
+                .drawWithContent {
+                    val measured = IntSize(size.width.roundToInt(), size.height.roundToInt())
+                    if (live && measured.width > 0 && measured.height > 0) {
+                        layer.record { this@drawWithContent.drawContent() }
+                        paint.size = measured
+                        if (trace) println("WG_SEARCH_RESULTS record=$measured")
+                    }
+                    if (paint.size == measured && measured.width > 0 && measured.height > 0) {
+                        drawLayer(layer)
+                        if (!live && trace) println("WG_SEARCH_RESULTS replay=$measured")
+                    }
+                },
+            ) {
+                if (live) drawResults()
+            }
+        }
+    }
+}
+
+private class SearchResultsPaint(var size: IntSize = IntSize.Zero)
 
 private class SearchAnchor {
     var bounds: Rect? by androidx.compose.runtime.mutableStateOf(null)
