@@ -232,7 +232,13 @@ internal fun DesktopButtonSurface(
             val menuRecording = if (group != null && sources == null)
                 Modifier.retainToolbarMenuForeground(group, member) else Modifier
             if (material != null) content(this)
-            else Box(Modifier.align(Alignment.Center).then(recording).then(menuRecording), content = content)
+            else Box(
+                Modifier.align(Alignment.Center).then(recording).then(menuRecording),
+                // Grouped toolbar members can propagate a minimum height equal to the whole
+                // hit target. Center the caption inside that space, not just this box.
+                contentAlignment = Alignment.Center,
+                content = content,
+            )
         }
     }
     if (group == null) {
