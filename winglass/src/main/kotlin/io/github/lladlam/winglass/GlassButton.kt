@@ -39,8 +39,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -157,16 +157,16 @@ internal fun DesktopButtonSurface(
     val sources = group?.bottomLens
     val foreground = if (sources != null) rememberGraphicsLayer() else null
     val memberActive = rememberUpdatedState(LocalBottomControlContactMemberActive.current)
-    val membershipTransform = rememberUpdatedState<(Size) -> DesktopButtonTransform?> { size ->
-        if (appearance.liquidGlassEnabled) desktopButtonTransform(size, density, motion.pressProgress,
-            motion.offset, nativeNavigationFlex) else null
+    val drive = rememberUpdatedState {
+        if (appearance.liquidGlassEnabled) DesktopToolbarLiftDrive(motion.pressProgress, motion.offset,
+            motion.glowProgress, nativeNavigationFlex) else DesktopToolbarLiftDrive()
     }
     val livePress = remember(motion) { { motion.pressProgress + motion.offset.x + motion.offset.y } }
     DisposableEffect(group, member) {
         onDispose { group?.release(member); sources?.removeNeighbor(member) }
     }
-    val buttonModifier = modifier.onSizeChanged { measured = it }.then(input).then(clickable)
-        .graphicsLayer {
+    val hitPlane = modifier.onSizeChanged { measured = it }.then(input).then(clickable)
+    val visualTransform = Modifier.graphicsLayer {
             if (enabled && appearance.liquidGlassEnabled) {
                 val transform = desktopButtonTransform(size, this.density, motion.pressProgress,
                     motion.offset, nativeNavigationFlex)
@@ -219,13 +219,28 @@ internal fun DesktopButtonSurface(
         }
     }
     if (group == null) {
-        MaterialGlassSurface(buttonModifier, backdrop = backdrop, sampleBackdrop = sampleBackdrop,
+        MaterialGlassSurface(hitPlane.then(visualTransform), backdrop = backdrop, sampleBackdrop = sampleBackdrop,
             cornerRadius = 1000.dp, shape = shape, tint = tint, content = buttonContent)
     } else {
-        Box(buttonModifier.onGloballyPositioned { group.place(member, it, livePress, { memberActive.value() },
-            { ToolbarContactPress(motion.position, motion.glowProgress, motion.dissipationProgress) },
-            buttonTransform = { membershipTransform.value(Size(it.size.width.toFloat(), it.size.height.toFloat())) },
-        ) }.clip(shape), content = buttonContent)
+        val press = { ToolbarContactPress(motion.position, motion.glowProgress, motion.dissipationProgress) }
+        if (sources == null) {
+            Box(hitPlane.onGloballyPositioned {
+                group.place(member, it, livePress, { memberActive.value() }, press, topDrive = { drive.value() })
+            }, propagateMinConstraints = true) {
+                Box(Modifier.drawWithContent {
+                    val pose = group.topButtonPose(member, density) ?: drive.value().transform(size, density)
+                    // The draw observes every group member. Input and the menu anchor stay put.
+                    withTransform({
+                        translate(pose.translation.x, pose.translation.y)
+                        scale(pose.scaleX, pose.scaleY, center)
+                    }) { this@drawWithContent.drawContent() }
+                }.then(ring).clip(shape), propagateMinConstraints = true, content = buttonContent)
+            }
+        } else {
+            Box(hitPlane.then(visualTransform).onGloballyPositioned {
+                group.place(member, it, livePress, { memberActive.value() }, press)
+            }.clip(shape), content = buttonContent)
+        }
     }
 
 }

@@ -131,7 +131,7 @@ internal fun DesktopToolbarContactHost(
                     else -> toolbarContactSmoothnessDp(t) * density
                 }
                 val bottomRuns = if (bottom) group.bottomRuns(smoothing) else emptyList()
-                val topRuns = if (bottom) emptyList() else group.keyedGroups(8.dp.toPx())
+                val topRuns = if (bottom) emptyList() else group.keyedGroups(8.dp.toPx(), density)
                 val runs = if (bottom) bottomRuns.map { run -> run.map { it.bounds } } else topRuns.map { run -> run.map { it.bounds } }
                 for ((index, run) in runs.withIndex()) {
                     if (!bottom && group.hidesMenuMaterial(topRuns[index])) continue

@@ -29,7 +29,7 @@ internal class DesktopToolbarGroup(
     private data class Member(
         val coords: LayoutCoordinates, val livePress: () -> Float, val active: () -> Boolean,
         val press: () -> ToolbarContactPress?, val visualScale: () -> Float,
-        val buttonTransform: () -> DesktopButtonTransform?,
+        val topDrive: (() -> DesktopToolbarLiftDrive)?,
     )
     private val members = mutableStateMapOf<Any, Member>()
     private val tracePlatter = java.lang.Boolean.getBoolean("winglass.qa.traceBottomPlatter")
@@ -45,12 +45,19 @@ internal class DesktopToolbarGroup(
         val root = host?.takeIf { it.isAttached } ?: return null
         val origin = root.localToWindow(Offset.Zero)
         if (!origin.isValid()) return null
-        return toolbarMenuSource(keyedGroups(gap), source.translate(-origin))?.let {
+        return toolbarMenuSource(keyedGroups(gap, density), source.translate(-origin))?.let {
             it.copy(bounds = it.bounds.translate(origin),
                 smoothness = menuSmoothnessDp() * density, hostOrigin = origin)
         }
     }
-    fun keyedGroups(gap: Float) = desktopToolbarKeyedRuns(keyedGeometry(), gap)
+    fun keyedGroups(gap: Float, density: Float): List<List<ToolbarMenuMember>> =
+        desktopToolbarKeyedRuns(keyedGeometry(), gap).map { run ->
+            val pose = topRunPose(run, density)
+            run.map { member ->
+                val local = pose?.forMember(member.slot) ?: drivenTransform(member, density)
+                member.copy(bounds = local.bounds(member.slot))
+            }
+        }
     fun hidesMenuMaterial(run: List<ToolbarMenuMember>): Boolean =
         menuTransfer?.let { transfer ->
             transfer.replacesLive && run.map { it.key }.toSet() == transfer.keys
@@ -59,8 +66,8 @@ internal class DesktopToolbarGroup(
     fun place(
         key: Any, coordinates: LayoutCoordinates, livePress: () -> Float, active: () -> Boolean = { true },
         press: () -> ToolbarContactPress? = { null }, visualScale: () -> Float = { 1f },
-        buttonTransform: () -> DesktopButtonTransform? = { null },
-    ) { members[key] = Member(coordinates, livePress, active, press, visualScale, buttonTransform) }
+        topDrive: (() -> DesktopToolbarLiftDrive)? = null,
+    ) { members[key] = Member(coordinates, livePress, active, press, visualScale, topDrive) }
     fun release(key: Any) { members.remove(key) }
     fun clear() { members.clear(); host = null; menuTransfer = null; bottomLens?.clear() }
 
@@ -68,15 +75,49 @@ internal class DesktopToolbarGroup(
         bottomContactMemberRuns(contactFrames(), reach) { it.bounds }
 
     fun topPress(run: List<ToolbarMenuMember>, density: Float, dark: Boolean): ToolbarSharedPress? =
-        topPress(run.map { it.key }.toSet(), density, dark)
+        strongestToolbarPress(run.mapNotNull { item ->
+            val p = members[item.key]?.press?.invoke() ?: return@mapNotNull null
+            val slot = item.slot
+            val actual = item.bounds
+            val scale = Offset(actual.width / slot.width, actual.height / slot.height)
+            val point = if (!p.point.isValid()) Offset.Unspecified else actual.topLeft +
+                Offset(p.point.x * scale.x, p.point.y * scale.y)
+            ToolbarContactFrame(item.key, actual, slot.size, scale, point, p)
+        }, density, dark)
 
     fun topPress(keys: Set<Any>, density: Float, dark: Boolean): ToolbarSharedPress? =
-        strongestToolbarPress(contactFrames(keys), density, dark)
+        keyedGroups(8f * density, density).firstOrNull { it.map { m -> m.key }.toSet() == keys }
+            ?.let { topPress(it, density, dark) }
+
+    fun topButtonPose(key: Any, density: Float): DesktopButtonTransform? {
+        val run = desktopToolbarKeyedRuns(keyedGeometry(), 8f * density)
+            .firstOrNull { group -> group.any { it.key == key } } ?: return null
+        val member = run.first { it.key == key }
+        return topRunPose(run, density)?.forMember(member.slot) ?: drivenTransform(member, density)
+    }
+
+    fun topGlyphPlacement(key: Any, coordinates: LayoutCoordinates, density: Float): ToolbarGlyphPlacement? {
+        val stationary = toolbarGlyphPlacement(coordinates) ?: return null
+        val slot = members[key]?.coords?.takeIf { it.isAttached } ?: return null
+        val center = slot.localToWindow(Offset(slot.size.width * .5f, slot.size.height * .5f))
+        val pose = topButtonPose(key, density) ?: return null
+        return stationary.lifted(center, pose)
+    }
+
+    private fun drivenTransform(member: ToolbarMenuMember, density: Float): DesktopButtonTransform =
+        (members[member.key]?.topDrive?.invoke() ?: DesktopToolbarLiftDrive()).transform(member.slot.size, density)
+
+    private fun topRunPose(run: List<ToolbarMenuMember>, density: Float): DesktopToolbarLiftPose? {
+        if (run.size < 2 || menuSmoothnessDp() <= .001f) return null
+        val driver = run.mapNotNull { members[it.key]?.topDrive?.invoke() }
+            .maxWithOrNull(compareBy<DesktopToolbarLiftDrive> { it.glow }.thenBy { it.press }) ?: return null
+        return desktopToolbarLiftPose(run.map { it.slot }, driver, density)
+    }
 
     fun sharesTopPress(key: Any, density: Float): Boolean =
         bottomLens == null && menuSmoothnessDp() > 0f &&
             backdrop.frame?.shader != null && backdrop.frame.sourceCoordinates?.isAttached == true &&
-            keyedGroups(8f * density).any { run -> run.size > 1 && run.any { it.key == key } }
+            desktopToolbarKeyedRuns(keyedGeometry(), 8f * density).any { run -> run.size > 1 && run.any { it.key == key } }
 
     private fun contactFrames(keys: Set<Any>? = null): List<ToolbarContactFrame> {
         val root = host?.takeIf { it.isAttached } ?: return emptyList()
@@ -124,8 +165,7 @@ internal class DesktopToolbarGroup(
         val origin = root.localToWindow(Offset.Zero)
         val bounds = members.entries.mapNotNull { (key, member) ->
             if (!member.active()) return@mapNotNull null
-            // Subscribe the group draw to members' layer animation, even when layout does not remeasure.
-            member.livePress()
+            // Top members register the stationary pointer/semantics layout, not the moving layer.
             val coord = member.coords
             if (!coord.isAttached || root.findRootCoordinates() !== coord.findRootCoordinates()) return@mapNotNull null
             // Use window-space transforms for a moving graphics layer; map all four corners.
@@ -138,12 +178,8 @@ internal class DesktopToolbarGroup(
                 return Rect(physical.minOf { it.x }, physical.minOf { it.y },
                     physical.maxOf { it.x }, physical.maxOf { it.y }).takeUnless { it.isEmpty }
             }
-            val actual = bounds(corners) ?: return@mapNotNull null
-            val transform = member.buttonTransform()
-            val slot = if (transform == null) actual else bounds(corners.map {
-                desktopUnpressPoint(it, Offset(w * .5f, h * .5f), transform)
-            }) ?: actual
-            ToolbarMenuMember(key, actual, slot)
+            val slot = bounds(corners) ?: return@mapNotNull null
+            ToolbarMenuMember(key, slot)
         }.sortedBy { it.bounds.left }
         return bounds
     }
@@ -169,7 +205,7 @@ internal fun toolbarMenuSource(runs: List<List<ToolbarMenuMember>>, source: Rect
     // Pick the actual trigger by greatest overlap before checking its group; never select a
     // nearby fused run just because the anchor overlaps a sliver of its edge.
     val winner = runs.flatten().mapNotNull { member ->
-        val overlap = member.bounds.intersect(source)
+        val overlap = member.slot.intersect(source)
         if (overlap.isEmpty) null else member.key to overlap.width * overlap.height
     }.maxByOrNull { it.second }?.first ?: return null
     val run = runs.first { group -> group.any { it.key == winner } }.takeIf { it.size > 1 } ?: return null

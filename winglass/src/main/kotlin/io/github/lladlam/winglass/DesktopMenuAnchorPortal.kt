@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.asComposeCanvas
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.skiaCanvas
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import io.github.lladlam.winglass.glass.GlasmioMenuAnchorState
 import androidx.compose.ui.layout.positionInWindow
@@ -22,6 +23,7 @@ import io.github.lladlam.winglass.glass.LiquidMenuMorphFrame
 import org.jetbrains.skia.FilterTileMode
 import org.jetbrains.skia.ImageFilter
 import org.jetbrains.skia.Paint
+import org.jetbrains.skia.Matrix33
 import org.jetbrains.skia.Surface
 import kotlin.math.roundToInt
 
@@ -36,12 +38,17 @@ internal class DesktopMenuAnchorPortal(
     private val completeKeys: Set<Any>? = null,
 ) : AutoCloseable {
     private val trace = external && java.lang.Boolean.getBoolean("winglass.qa.traceExternalForeground")
-    private data class Layer(val surface: Surface, val topLeft: Offset)
+    private data class Layer(
+        val surface: Surface, val topLeft: Offset, val livePlacement: (() -> ToolbarGlyphPlacement?)?,
+    )
     private val layers = LinkedHashMap<Any, Layer>()
     private val ready = mutableStateMapOf<Any, Unit>()
     fun hasAll(keys: Set<Any>): Boolean = keys.isNotEmpty() && keys.all { it in ready }
 
-    fun capture(key: Any, scope: ContentDrawScope, origin: Offset): Boolean {
+    fun capture(
+        key: Any, scope: ContentDrawScope, origin: Offset,
+        livePlacement: (() -> ToolbarGlyphPlacement?)? = null,
+    ): Boolean {
         val w = scope.size.width.roundToInt()
         val h = scope.size.height.roundToInt()
         if (w <= 0 || h <= 0 || w.toLong() * h > 1_048_576) return false
@@ -50,7 +57,7 @@ internal class DesktopMenuAnchorPortal(
             old?.close()
             Surface.makeRasterN32Premul(w, h)
         }
-        layers[key] = Layer(target, origin)
+        layers[key] = Layer(target, origin, livePlacement)
         target.canvas.clear(0)
         val canvas = scope.drawContext.canvas
         scope.drawContext.canvas = target.canvas.asComposeCanvas()
@@ -70,21 +77,30 @@ internal class DesktopMenuAnchorPortal(
         val canvas = scope.drawContext.canvas.skiaCanvas
         for ((key, layer) in layers) {
             if (!acceptsKey(key)) continue
-            val relative = layer.topLeft - source.topLeft
-            val pos = transform.topLeft - viewportOrigin + Offset(relative.x * sx, relative.y * sy)
+            val placement = if (layer.livePlacement != null) {
+                layer.livePlacement() ?: continue
+            } else ToolbarGlyphPlacement(layer.topLeft)
+            val projected = placement.intoMenu(source, transform.topLeft - viewportOrigin, Offset(sx, sy))
+            val pos = projected.origin
+            val actualX = projected.xAxis.getDistance()
+            val actualY = projected.yAxis.getDistance()
+            if (actualX < .001f || actualY < .001f) continue
             val src = layer.surface
-            if (traceGroup) println("GROUP_FOREGROUND_PAINT ${frame.sourceOpacity} ${pos.x} ${pos.y}")
+            if (traceGroup) println("GROUP_FOREGROUND_PAINT ${frame.sourceOpacity} ${pos.x} ${pos.y} $actualX $actualY")
             if (trace) println("EXTERNAL_FOREGROUND_PAINT ${frame.sourceOpacity} ${pos.x} ${pos.y} $sx $sy")
             canvas.save()
             try {
-                canvas.translate(pos.x, pos.y)
-                canvas.scale(sx, sy)
+                if (layer.livePlacement == null) {
+                    canvas.translate(pos.x, pos.y)
+                    canvas.scale(sx, sy)
+                } else canvas.concat(Matrix33(projected.xAxis.x, projected.yAxis.x, pos.x,
+                    projected.xAxis.y, projected.yAxis.y, pos.y, 0f, 0f, 1f))
                 src.makeImageSnapshot().use { image ->
                     Paint().use { paint ->
                         paint.alpha = (255 * frame.sourceOpacity).roundToInt().coerceIn(0, 255)
                         if (frame.sourceBlur > .08f) {
-                            ImageFilter.makeBlur((frame.sourceBlur / sx).coerceAtMost(24f),
-                                (frame.sourceBlur / sy).coerceAtMost(24f), FilterTileMode.DECAL).use {
+                            ImageFilter.makeBlur((frame.sourceBlur / actualX).coerceAtMost(24f),
+                                (frame.sourceBlur / actualY).coerceAtMost(24f), FilterTileMode.DECAL).use {
                                 paint.imageFilter = it
                                 canvas.drawImage(image, 0f, 0f, paint)
                             }
@@ -110,16 +126,49 @@ internal fun Modifier.retainToolbarMenuForeground(group: DesktopToolbarGroup, ke
     val position = remember(group, key) { MenuAnchorPosition() }
     val transfer = group.menuTransfer?.takeIf { key in it.keys } ?: return this
     DisposableEffect(transfer.portal, key) { onDispose { transfer.portal.release(key) } }
-    return onGloballyPositioned { position.origin = it.positionInWindow() }.drawWithContent {
-        val origin = position.origin
+    return onGloballyPositioned { position.coordinates = it }.drawWithContent {
+        val coordinates = position.coordinates?.takeIf { it.isAttached }
+        val origin = coordinates?.localToWindow(Offset.Zero)
         val portal = transfer.portal
-        val retained = origin != null && portal.wantsCapture() && portal.capture(key, this, origin)
+        val d = density
+        val retained = coordinates != null && origin != null && origin.isValid() && portal.wantsCapture() &&
+            portal.capture(key, this, origin) { group.topGlyphPlacement(key, coordinates, d) }
         if (!retained) portal.release(key)
         if (!retained || !transfer.replacesLive) drawContent()
     }
 }
 
-private class MenuAnchorPosition { var origin: Offset? = null }
+private class MenuAnchorPosition {
+    var origin: Offset? = null
+    var coordinates: LayoutCoordinates? = null
+}
+
+/** The raster has local, unlifted pixels. Compose their live axes with the menu morph once. */
+internal data class ToolbarGlyphPlacement(
+    val origin: Offset, val xAxis: Offset = Offset(1f, 0f), val yAxis: Offset = Offset(0f, 1f),
+) {
+    fun lifted(center: Offset, transform: DesktopButtonTransform): ToolbarGlyphPlacement {
+        fun project(p: Offset) = Offset(p.x * transform.scaleX, p.y * transform.scaleY)
+        return ToolbarGlyphPlacement(center + transform.translation + project(origin - center),
+            project(xAxis), project(yAxis))
+    }
+
+    fun intoMenu(source: Rect, destination: Offset, scale: Offset): ToolbarGlyphPlacement {
+        fun project(p: Offset) = Offset(p.x * scale.x, p.y * scale.y)
+        return ToolbarGlyphPlacement(destination + project(origin - source.topLeft), project(xAxis), project(yAxis))
+    }
+}
+
+internal fun toolbarGlyphPlacement(coordinates: LayoutCoordinates): ToolbarGlyphPlacement? {
+    if (!coordinates.isAttached) return null
+    val origin = coordinates.localToWindow(Offset.Zero)
+    // A longer basis avoids precision cancellation in large, high-DPI windows.
+    val x = (coordinates.localToWindow(Offset(16f, 0f)) - origin) / 16f
+    val y = (coordinates.localToWindow(Offset(0f, 16f)) - origin) / 16f
+    return if (origin.isValid() && x.isValid() && y.isValid() &&
+        kotlin.math.abs(x.x * y.y - x.y * y.x) > .00001f
+    ) ToolbarGlyphPlacement(origin, x, y) else null
+}
 
 @Composable
 internal fun Modifier.retainMenuAnchorForeground(): Modifier {

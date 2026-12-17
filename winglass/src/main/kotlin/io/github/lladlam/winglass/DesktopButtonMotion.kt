@@ -66,6 +66,38 @@ internal fun desktopUnpressPoint(point: Offset, pivot: Offset, transform: Deskto
     return pivot + Offset(local.x / transform.scaleX, local.y / transform.scaleY)
 }
 
+internal data class DesktopToolbarLiftDrive(
+    val press: Float = 0f, val offset: Offset = Offset.Zero, val glow: Float = 0f,
+    val allowOvershoot: Boolean = false,
+) {
+    fun transform(size: Size, density: Float): DesktopButtonTransform =
+        desktopButtonTransform(size, density, press, offset, allowOvershoot)
+}
+
+internal data class DesktopToolbarLiftPose(
+    val center: Offset, val transform: DesktopButtonTransform,
+) {
+    fun forMember(slot: androidx.compose.ui.geometry.Rect): DesktopButtonTransform {
+        val delta = slot.center - center
+        return transform.copy(translation = transform.translation +
+            Offset(delta.x * (transform.scaleX - 1f), delta.y * (transform.scaleY - 1f)))
+    }
+}
+
+internal fun desktopToolbarLiftPose(
+    slots: List<androidx.compose.ui.geometry.Rect>, drive: DesktopToolbarLiftDrive, density: Float,
+): DesktopToolbarLiftPose {
+    val bounds = androidx.compose.ui.geometry.Rect(slots.minOf { it.left }, slots.minOf { it.top },
+        slots.maxOf { it.right }, slots.maxOf { it.bottom })
+    return DesktopToolbarLiftPose(bounds.center, drive.transform(bounds.size, density))
+}
+
+internal fun DesktopButtonTransform.bounds(slot: androidx.compose.ui.geometry.Rect): androidx.compose.ui.geometry.Rect {
+    val center = slot.center + translation
+    val half = Offset(slot.width * scaleX * .5f, slot.height * scaleY * .5f)
+    return androidx.compose.ui.geometry.Rect(center - half, center + half)
+}
+
 internal enum class DesktopButtonPressOwner { Pointer, Keyboard }
 
 /** Input activation remains with Compose; this controller animates only the visual channels. */
