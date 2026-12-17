@@ -2,6 +2,7 @@ package io.github.lladlam.winglass.ui
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.Spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -13,7 +14,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.absoluteOffset
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.LocalContentColor
@@ -32,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.drawWithCache
@@ -48,11 +53,16 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -61,12 +71,17 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.constrainWidth
+import androidx.compose.ui.unit.constrainHeight
 import io.github.lladlam.winglass.core.IosTypography
 import io.github.lladlam.winglass.core.LocalGlassColors
 import io.github.lladlam.winglass.core.segmentedControlBackground
 import io.github.lladlam.winglass.core.swipeBackExcluded
 import io.github.lladlam.winglass.geometry.ContinuousRoundedRectangle
 import io.github.lladlam.winglass.icons.SfIcon
+import io.github.lladlam.winglass.icons.LocalSfToolbarSymbols
+import io.github.lladlam.winglass.glass.ConvexCapsule
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -349,6 +364,14 @@ fun GlasmioListValuePill(text: String, onClick: () -> Unit, modifier: Modifier =
     )
 }
 
+internal fun listSwipePhysicalSign(atStart: Boolean, direction: LayoutDirection): Float =
+    if (atStart == (direction == LayoutDirection.Ltr)) 1f else -1f
+
+internal fun listSwipeShouldReveal(distance: Float, offset: Float): Boolean =
+    distance > 0f && offset >= distance * .5f
+
+private val LocalListSwipeActionEnabled = staticCompositionLocalOf { true }
+
 @Composable
 fun GlasmioListSwipeActions(
     revealed: Boolean,
@@ -358,37 +381,61 @@ fun GlasmioListSwipeActions(
     actions: @Composable RowScope.() -> Unit,
     content: @Composable () -> Unit,
 ) {
-    var extent by remember { mutableFloatStateOf(0f) }
+    var actionWidth by remember { mutableFloatStateOf(0f) }
     var drag by remember { mutableFloatStateOf(Float.NaN) }
     val direction = LocalLayoutDirection.current
-    val sign = if (actionsAtStart == (direction == LayoutDirection.Ltr)) 1f else -1f
-    val target = if (drag.isFinite()) drag else if (revealed) extent else 0f
-    val animated by animateFloatAsState(target, spring(dampingRatio = .82f))
+    val sign = listSwipePhysicalSign(actionsAtStart, direction)
+    val extent = if (actionWidth > 0f) actionWidth + with(LocalDensity.current) { 10.dp.toPx() } else 0f
+    val animated by animateFloatAsState(
+        if (drag.isFinite()) drag else if (revealed) extent else 0f,
+        if (drag.isFinite()) androidx.compose.animation.core.snap() else spring(stiffness = Spring.StiffnessMediumLow),
+    )
     val offset = if (drag.isFinite()) drag else animated
+    val shown = revealed || drag.isFinite() || offset > .5f
+    val interactive = revealed && !drag.isFinite()
     val update by rememberUpdatedState(onRevealedChange)
-    val isRevealed by rememberUpdatedState(revealed)
-    Box(modifier.fillMaxWidth().clipToBounds().swipeBackExcluded()) {
-        Box(Modifier.matchParentSize(), contentAlignment = if (actionsAtStart) Alignment.CenterStart else Alignment.CenterEnd) {
-            Row(Modifier.onSizeChanged { extent = it.width.toFloat() }, content = actions)
+    Layout(
+        modifier = modifier.fillMaxWidth().clipToBounds().swipeBackExcluded(),
+        content = {
+            // Measure while closed, but don't place hidden actions in the input/semantics tree.
+            CompositionLocalProvider(LocalListSwipeActionEnabled provides interactive) {
+                Row(Modifier.onSizeChanged { actionWidth = it.width.toFloat() }
+                    .padding(start = if (actionsAtStart) 16.dp else 0.dp, end = if (actionsAtStart) 0.dp else 16.dp)
+                    .alpha(if (shown) 1f else 0f)
+                    .then(if (interactive) Modifier else Modifier.clearAndSetSemantics {}),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
+                    content = actions)
+            }
+            Box(
+                Modifier.fillMaxWidth().absoluteOffset { IntOffset((offset * sign).roundToInt(), 0) }
+                    .clip(ConvexCapsule).background(LocalGlassColors.current.elevatedBackground)
+                    .pointerInput(sign, extent) {
+                        detectHorizontalDragGestures(
+                            onDragStart = { drag = offset.coerceIn(0f, extent) },
+                            onDragCancel = { drag = Float.NaN },
+                            onDragEnd = {
+                                val reveal = listSwipeShouldReveal(extent, drag)
+                                drag = Float.NaN
+                                update(reveal)
+                            },
+                        ) { change, amount ->
+                            change.consume()
+                            drag = (drag + amount * sign).coerceIn(0f, extent)
+                        }
+                    }, propagateMinConstraints = true, content = { content() },
+            )
+        },
+    ) { measurables, constraints ->
+        val actionsPlaceable = measurables[0].measure(constraints.copy(minWidth = 0, minHeight = 0))
+        val row = measurables[1].measure(constraints.copy(minHeight = maxOf(constraints.minHeight, actionsPlaceable.height)))
+        val width = constraints.constrainWidth(maxOf(actionsPlaceable.width, row.width))
+        val height = constraints.constrainHeight(maxOf(actionsPlaceable.height, row.height))
+        layout(width, height) {
+            if (shown) actionsPlaceable.placeRelative(
+                if (actionsAtStart) 0 else width - actionsPlaceable.width, (height - actionsPlaceable.height) / 2,
+            )
+            row.placeRelative(0, 0)
         }
-        Box(
-            Modifier.fillMaxWidth().offset { IntOffset((offset * sign).roundToInt(), 0) }
-                .background(LocalGlassColors.current.elevatedBackground)
-                .pointerInput(sign) {
-                    detectHorizontalDragGestures(
-                        onDragStart = { drag = if (isRevealed) extent else 0f },
-                        onDragCancel = { drag = Float.NaN },
-                        onDragEnd = {
-                            val reveal = extent > 0f && drag >= extent * .4f
-                            drag = Float.NaN
-                            update(reveal)
-                        },
-                    ) { change, amount ->
-                        change.consume()
-                        drag = (drag + amount * sign).coerceIn(0f, extent)
-                    }
-                },
-        ) { content() }
     }
 }
 
@@ -405,15 +452,39 @@ fun GlasmioListSwipeAction(
     style: GlasmioSwipeActionStyle = if (label == null) GlasmioSwipeActionStyle.SymbolOnly
         else GlasmioSwipeActionStyle.SymbolAndLabelTall,
 ) {
-    Column(
-        modifier.widthIn(min = 64.dp).background(containerColor).clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = if (style == GlasmioSwipeActionStyle.SymbolAndLabelTall) 12.dp else 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
-        SfIcon(systemName, contentDescription, tint = Color.White, size = 21.dp)
-        if (label != null && style != GlasmioSwipeActionStyle.SymbolOnly) {
-            Text(label, color = Color.White, style = IosTypography.caption)
+    val colors = LocalGlassColors.current
+    val enabled = LocalListSwipeActionEnabled.current
+    val inline = style == GlasmioSwipeActionStyle.SymbolAndLabel
+    val caption = IosTypography.body.copy(fontSize = 13.sp, lineHeight = 15.sp, letterSpacing = 0.sp,
+        fontWeight = if (style == GlasmioSwipeActionStyle.SymbolAndLabelTall) FontWeight(510) else FontWeight.Normal)
+    val description = if (contentDescription == null) Modifier else Modifier.semantics {
+        this.contentDescription = contentDescription
+    }
+    val symbol: @Composable () -> Unit = {
+        CompositionLocalProvider(LocalSfToolbarSymbols provides true) {
+            SfIcon(systemName, null, modifier = Modifier.size(if (inline) 15.dp else 44.dp, 20.dp),
+                size = 20.dp, fontSize = if (inline) 16.sp else 17.sp,
+                fontFeatureSettings = if (inline) "'ss15' 1" else "'ss16' 1", tint = Color.White)
+        }
+    }
+    if (style == GlasmioSwipeActionStyle.SymbolAndLabelTall) {
+        Column(modifier.width(60.dp).height(68.dp).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .then(description).padding(top = 6.dp), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Box(Modifier.fillMaxWidth().height(38.dp).clip(ConvexCapsule).background(containerColor),
+                contentAlignment = Alignment.Center) { symbol() }
+            Text(label.orEmpty(), Modifier.fillMaxWidth(), style = caption,
+                color = if (colors.isDark) Color(0xFFEBEBF5).copy(alpha = .70f) else Color(0xFF3C3C43).copy(alpha = .60f),
+                textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    } else {
+        Row(modifier.height(44.dp).width(if (inline) 84.dp else 60.dp).clip(ConvexCapsule)
+            .background(containerColor).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .then(description).padding(horizontal = if (inline) 4.dp else 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically) {
+            symbol()
+            if (inline) Text(label.orEmpty(), color = Color.White, style = caption, maxLines = 1)
         }
     }
 }
