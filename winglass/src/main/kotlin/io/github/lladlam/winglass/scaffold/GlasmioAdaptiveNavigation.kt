@@ -87,6 +87,8 @@ import io.github.lladlam.winglass.ui.GlasmioSidebarRow
 import io.github.lladlam.winglass.ui.GlasmioSidebarToolbar
 import io.github.lladlam.winglass.ui.GlasmioSidebarToggleIcon
 import io.github.lladlam.winglass.ui.GlasmioTabItem
+import io.github.lladlam.winglass.ui.GlasmioOverlayRegistry
+import io.github.lladlam.winglass.ui.LocalOverlays
 import kotlin.math.roundToInt
 
 enum class GlasmioNavigationLayout { BottomBar, TopTabs }
@@ -132,6 +134,9 @@ val LocalGlasmioNavigationLayout = staticCompositionLocalOf { GlasmioNavigationL
 val LocalGlasmioTabBarBounds = staticCompositionLocalOf<State<Rect?>> { mutableStateOf(null) }
 /** Space reserved by the bottom navigation, including its outer margin, in this scaffold. */
 internal val LocalGlasmioBottomOverlayInset = staticCompositionLocalOf { 0.dp }
+// A message action pane is modal across this scaffold, not just within the page's
+// inner backdrop. Ordinary menus, dialogs and magnifiers keep their local host.
+internal val LocalGlasmioMessageModalHost = staticCompositionLocalOf<GlasmioOverlayRegistry?> { null }
 
 /** True when the measured adaptive tab capsule occupies the page's top toolbar row. */
 val LocalGlasmioSharedTopTabs = staticCompositionLocalOf { false }
@@ -273,7 +278,9 @@ fun <T> GlasmioAdaptiveNavigationScaffold(
                 hostSize = it.size
             },
             sampledContent = {
-                Box(Modifier.fillMaxSize().background(colors.groupedBackground)) { content(inset) }
+                CompositionLocalProvider(LocalGlasmioMessageModalHost provides LocalOverlays.current) {
+                    Box(Modifier.fillMaxSize().background(colors.groupedBackground)) { content(inset) }
+                }
             },
             overlayContent = {
                 val backdrop = LocalGlassBackdrop.current

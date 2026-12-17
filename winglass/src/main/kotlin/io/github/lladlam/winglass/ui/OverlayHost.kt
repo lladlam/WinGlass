@@ -86,9 +86,10 @@ internal fun GlasmioOverlay(
     dim: Color = Color.Transparent,
     onEscapeDismiss: (() -> Unit)? = null,
     containTabFocus: Boolean = false,
+    destination: GlasmioOverlayRegistry? = LocalOverlays.current,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    val overlays = LocalOverlays.current
+    val overlays = destination
     val currentContent by rememberUpdatedState(content)
     val currentDismiss by rememberUpdatedState(dismiss)
     val currentDim by rememberUpdatedState(dim)

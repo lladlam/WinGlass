@@ -56,6 +56,7 @@ import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
@@ -79,6 +80,7 @@ import io.github.lladlam.winglass.glass.NavigationGlassMaterial
 import io.github.lladlam.winglass.glass.render.Backdrop
 import io.github.lladlam.winglass.icons.SfIcon
 import io.github.lladlam.winglass.scaffold.LocalGlasmioBottomOverlayInset
+import io.github.lladlam.winglass.scaffold.LocalGlasmioMessageModalHost
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -105,7 +107,7 @@ fun GlasmioMessageContextMenu(
     selectedReaction, onMoreReactions, MessageBubbleDefaults.shape(outgoing), backdrop, anchor,
 )
 
-private data class DesktopMessageSource(val bounds: Rect, val viewport: Rect)
+private data class DesktopMessageSource(val bounds: Rect, val viewport: Rect, val root: LayoutCoordinates)
 private data class DesktopMessageSession(
     val source: DesktopMessageSource,
     val actions: List<GlasmioCascadingMenuItem>,
@@ -185,7 +187,7 @@ fun GlasmioMessageContextMenu(
             val root = coordinates.findRootCoordinates()
             val bounds = Rect(coordinates.localToScreen(Offset.Zero), Size(coordinates.size.width.toFloat(), coordinates.size.height.toFloat()))
             val viewport = Rect(root.localToScreen(Offset.Zero), Size(root.size.width.toFloat(), root.size.height.toFloat()))
-            val next = if (bounds.isFinite && !bounds.isEmpty && viewport.isFinite && !viewport.isEmpty) DesktopMessageSource(bounds, viewport) else null
+            val next = if (bounds.isFinite && !bounds.isEmpty && viewport.isFinite && !viewport.isEmpty) DesktopMessageSource(bounds, viewport, root) else null
             source = next
             if (expanded && transition.mounted && retained?.source != next) close(null)
         }
@@ -219,6 +221,10 @@ fun GlasmioMessageContextMenu(
         pane = "Message actions",
         onEscapeDismiss = { close(null, viaEscape = true) },
         containTabFocus = true,
+        // Lift just this pane above navigation; its source and optical backdrop
+        // stay in the page. Do not portal a message out of an independent Popup.
+        destination = LocalGlasmioMessageModalHost.current?.takeIf { it.owns(captured.source.root) }
+            ?: LocalOverlays.current,
     ) {
         var overlayOrigin by remember { mutableStateOf<Offset?>(null) }
         Box(Modifier.fillMaxSize()
