@@ -1,6 +1,7 @@
 // Glasmio button metrics and appearance, c0c1950, Copyright 2026 NEORUAA, Apache-2.0.
 package io.github.lladlam.winglass.ui
 
+import io.github.lladlam.winglass.glass.resolvedToolbarInk
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -84,7 +85,7 @@ fun GlasmioButton(
         !enabled -> if (colors.isDark) Color(0xFF404040) else Color(0xFFBFBFBF)
         prominent -> if (tint.luminance() > .42f) Color.Black else Color.White
         destructive -> colors.destructive
-        else -> colors.content
+        else -> resolvedToolbarInk(colors, backdrop, tint == Color.Unspecified && sampleBackdrop).content
     }
     val padding = when (size) {
         GlasmioButtonSize.Small -> 10.dp
@@ -130,7 +131,7 @@ fun GlasmioIconButton(
     val foreground = when {
         !enabled -> if (colors.isDark) Color(0xFF404040) else Color(0xFFBFBFBF)
         prominent -> if (tint.luminance() > .42f) Color.Black else Color.White
-        else -> colors.content
+        else -> resolvedToolbarInk(colors, backdrop, tint == Color.Unspecified && sampleBackdrop).content
     }
     DesktopButtonSurface(
         onClick, modifier.size(size ?: GlasmioTheme.dimensions.iconButtonSize), enabled, backdrop,

@@ -1,6 +1,22 @@
 // Destination-space toolbar contacts use the pinned Glasmio continuous field rule (Apache-2.0).
 package io.github.lladlam.winglass.glass
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.graphicsLayer
+import io.github.lladlam.winglass.glass.render.DesktopLuminanceProbe
+import io.github.lladlam.winglass.glass.render.LocalGlassAdaptiveLuminanceRange
+import io.github.lladlam.winglass.glass.render.adaptiveDarkTarget
+import io.github.lladlam.winglass.glass.render.adaptiveDesktopInk
+import io.github.lladlam.winglass.core.GlassColors
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -37,6 +53,24 @@ import io.github.lladlam.winglass.core.LocalGlassAppearance
 import io.github.lladlam.winglass.core.LocalGlassColors
 import io.github.lladlam.winglass.drawGlass
 import io.github.lladlam.winglass.glass.render.Backdrop
+
+private val LocalToolbarTone = staticCompositionLocalOf<State<Float>?> { null }
+
+/** Only untinted members of the group share its foreground scheme. */
+@Composable
+internal fun resolvedToolbarInk(colors: GlassColors, backdrop: Backdrop, sharesMaterial: Boolean): GlassColors {
+    if (!sharesMaterial || LocalDesktopBottomContact.current != null ||
+        LocalDesktopToolbarGroup.current?.backdrop !== backdrop || !LocalGlassAppearance.current.adaptiveColorScheme
+    ) return colors
+    val tone = LocalToolbarTone.current ?: return colors
+    return adaptiveDesktopInk(colors, tone.value)
+}
+
+internal fun toolbarLuminanceBounds(runs: List<List<Rect>>): Rect? =
+    runs.asSequence().flatten().filterNot { it.isEmpty }.fold(null as Rect?) { previous, rect ->
+        if (previous == null) rect else Rect(minOf(previous.left, rect.left), minOf(previous.top, rect.top),
+            maxOf(previous.right, rect.right), maxOf(previous.bottom, rect.bottom))
+    }
 
 internal val LocalFusedToolbarMenuGroup = staticCompositionLocalOf<DesktopToolbarGroup?> { null }
 internal val LocalDesktopBottomContact = staticCompositionLocalOf<DesktopToolbarGroup?> { null }
@@ -113,12 +147,38 @@ internal fun DesktopToolbarContactHost(
             })
     }
     DisposableEffect(group) { onDispose { group.clear() } }
+    val adaptive = !bottom && participating && appearance.adaptiveColorScheme &&
+        !java.lang.Boolean.getBoolean("winglass.qa.disableAdaptiveToolbar")
+    val range = LocalGlassAdaptiveLuminanceRange.current
+    var animated by remember { mutableStateOf(false) }
+    if (adaptive) LaunchedEffect(Unit) {
+        val scale = coroutineContext[MotionDurationScale]
+        snapshotFlow { (scale?.scaleFactor ?: 1f) > 0f }.collect { animated = it }
+    }
+    val probe = if (adaptive && animated) remember(frame) { DesktopLuminanceProbe() } else null
+    val probePose = remember(probe) { mutableStateOf(Offset.Unspecified) }
+    val probeFrame = remember(probe) { mutableLongStateOf(0L) }
+    if (probe != null) DisposableEffect(probe, frame) {
+        var revision = 0L
+        val detach = frame?.observeHostFrame { probeFrame.longValue = ++revision }
+        onDispose { detach?.invoke(); probe.close() }
+    }
+    var darkTarget by remember(colors.isDark, range, probe) { mutableStateOf(colors.isDark) }
+    val tone = if (probe == null) null else animateFloatAsState(
+        if (darkTarget) 1f else 0f, spring(dampingRatio = 1f, stiffness = 157.91367f, visibilityThreshold = .001f),
+        label = "DesktopAdaptiveToolbar",
+    )
+    val traceTone = remember { java.lang.Boolean.getBoolean("winglass.qa.traceAdaptiveToolbar") }
     val pulse = remember { DesktopToolbarPulse() }.takeIf { participating && !bottom }
     val tracePress = remember { java.lang.Boolean.getBoolean("winglass.qa.traceTopTabOptics") }
+    // The source frame publishes from its own draw. Isolate this consumer's repaint
+    // so its state change cannot redraw, republish and sample the background in a loop.
+    val adaptiveLayer = if (probe != null) Modifier.graphicsLayer() else Modifier
     Box(modifier.onGloballyPositioned {
         group.host = it
+        if (probe != null) probePose.value = it.localToWindow(Offset.Zero)
         group.bottomLens?.materialCoordinates = it
-    }.drawWithContent {
+    }.then(adaptiveLayer).drawWithContent {
         val paintShared: DrawScope.(DesktopToolbarAffine?) -> Unit = { affine ->
             val host = group.host?.takeIf { it.isAttached }
             val source = frame?.sourceCoordinates?.takeIf { it.isAttached }
@@ -133,11 +193,23 @@ internal fun DesktopToolbarContactHost(
                 val bottomRuns = if (bottom) group.bottomRuns(smoothing) else emptyList()
                 val topRuns = if (bottom) emptyList() else group.keyedGroups(8.dp.toPx(), density)
                 val runs = if (bottom) bottomRuns.map { run -> run.map { it.bounds } } else topRuns.map { run -> run.map { it.bounds } }
+                if (probe != null) {
+                    probePose.value
+                    probeFrame.longValue
+                    toolbarLuminanceBounds(runs)?.let { region ->
+                        probe.sample(frame, host, region)?.let { value ->
+                            darkTarget = adaptiveDarkTarget(value, darkTarget, colors.isDark, range)
+                            if (traceTone) println("WG_TOOLBAR_TONE sample=$value dark=$darkTarget count=${probe.sampledCount} width=${region.width} height=${region.height}")
+                        }
+                    }
+                }
+                val fraction = tone?.value
+                val dark = fraction?.let { it >= .5f } ?: colors.isDark
                 for ((index, run) in runs.withIndex()) {
                     if (!bottom && group.hidesMenuMaterial(topRuns[index])) continue
                     val highlight = if (smoothing > 0f && run.size > 1) {
-                        if (bottom) strongestToolbarPress(bottomRuns[index], density, colors.isDark)
-                        else group.topPress(topRuns[index], density, colors.isDark)
+                        if (bottom) strongestToolbarPress(bottomRuns[index], density, dark)
+                        else group.topPress(topRuns[index], density, dark)
                     } else null
                     if (tracePress && highlight != null && affine == null) println(
                         "${if (bottom) "BOTTOM" else "TOP"}_SHARED_PRESS ${highlight.center.x} ${highlight.center.y} " +
@@ -147,9 +219,14 @@ internal fun DesktopToolbarContactHost(
                     val pose = pulse?.pose((run.maxOf { it.right } - run.minOf { it.left }) / density, thickness / density)
                         ?: DesktopToolbarContour()
                     val rim = desktopToolbarPulseRects(run, pose, density, layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl)
-                    val dark = colors.isDark
-                    val optics = desktopToolbarContactOptics(thickness, density, dark, diffusion, appearance.usesRefraction)
-                    drawGlass(sampled, source, host, 0f, 0f, 0f, regularGlassDiffusionFaceFill(dark, diffusion),
+                    val optics = desktopToolbarContactOptics(thickness, density, dark, diffusion, appearance.usesRefraction, fraction)
+                    val fill = when (fraction) {
+                        null -> regularGlassDiffusionFaceFill(dark, diffusion)
+                        0f -> regularGlassDiffusionFaceFill(false, diffusion)
+                        1f -> regularGlassDiffusionFaceFill(true, diffusion)
+                        else -> lerp(regularGlassDiffusionFaceFill(false, diffusion), regularGlassDiffusionFaceFill(true, diffusion), fraction)
+                    }
+                    drawGlass(sampled, source, host, 0f, 0f, 0f, fill,
                         optics = optics, allowOuterStroke = true, frame = frame,
                         toolbar = DesktopToolbarUnion(rim, if (rim.size > 1) smoothing else 0f,
                             if (affine == null) highlight else highlight?.let(affine::highlight), affine))
@@ -173,6 +250,7 @@ internal fun DesktopToolbarContactHost(
             LocalDesktopToolbarGroup provides group.takeIf { participating },
             LocalFusedToolbarMenuGroup provides group.takeIf { participating && appearance.usesRefraction && separation() < ToolbarDetachProgress },
             LocalDesktopToolbarPulse provides pulse,
+            LocalToolbarTone provides tone,
             content = content,
         )
     }

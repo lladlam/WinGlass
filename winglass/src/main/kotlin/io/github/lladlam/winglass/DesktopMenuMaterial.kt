@@ -14,15 +14,22 @@ private fun materialMix(a: Float, b: Float, t: Float) = when {
 /** The same live optics used by the original contact row and the first handed-off lobe. */
 internal fun desktopToolbarContactOptics(
     thicknessPx: Float, density: Float, dark: Boolean, diffusion: Float, refracts: Boolean = true,
+    adaptiveFraction: Float? = null,
 ): DesktopOptics {
     val p = navigationGlassGeometryProfile(thicknessPx / density, NavigationGlassMaterial.RegularSmall)
     val strength = if (refracts) -p.innerAmount * density else 0f
+    val fraction = adaptiveFraction ?: if (dark) 1f else 0f
+    fun blend(light: Float, dim: Float): Float = when (fraction) {
+        0f -> light
+        1f -> dim
+        else -> materialMix(light, dim, fraction)
+    }
     return DesktopOptics(p.innerHeight * density, strength, p.outerHeight * density,
         p.outerAmount * density, if (strength != 0f) .6f else 0f,
         p.mainBlurDistance0, p.mainBlurAlpha0, p.mainBlurAlpha1, p.blurRadius * density,
-        p.blurRadius * density * 1.6f, regularGlassDiffusionFillWeights(if (dark) 1f else 0f, 1f, diffusion),
-        if (dark) 1.3f else 1.2f, if (dark) .125f else .4f, if (dark) 1.125f else 1.03f,
-        if (dark) .4f else 0f, dark, false)
+        p.blurRadius * density * 1.6f, regularGlassDiffusionFillWeights(fraction, 1f, diffusion),
+        blend(1.2f, 1.3f), blend(.4f, .125f), blend(1.03f, 1.125f),
+        blend(0f, .4f), dark, false, edgeDarkFraction = adaptiveFraction)
 }
 
 internal val DesktopMenuGeometry.hasToolbarMaterialSource: Boolean

@@ -58,6 +58,7 @@ internal data class DesktopOptics(
     val lift: Float = 0f,
     val belowAmount: Float = 0f,
     val aberration: Float = 0f,
+    val edgeDarkFraction: Float? = null,
 )
 
 internal data class DesktopGlassLevel(

@@ -1,5 +1,6 @@
 package io.github.lladlam.winglass
 
+import io.github.lladlam.winglass.glass.resolvedToolbarInk
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
@@ -57,6 +58,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import io.github.lladlam.winglass.core.LocalGlassColors
+import io.github.lladlam.winglass.core.LocalGlassContentColor
 import io.github.lladlam.winglass.glass.ConvexCapsule
 import io.github.lladlam.winglass.glass.LocalGlassBackdrop
 import io.github.lladlam.winglass.glass.GlassSurface as MaterialGlassSurface
@@ -79,9 +81,12 @@ fun GlassButton(
     size: GlassButtonSize = GlassButtonSize.Medium,
     content: @Composable RowScope.() -> Unit,
 ) {
-    val original = MaterialTheme.colorScheme.onSurface
+    val colors = LocalGlassColors.current
+    val backdrop = LocalGlassBackdrop.current
+    val ink = resolvedToolbarInk(colors, backdrop, enabled)
+    val original = if (ink.content != colors.content) ink.content else MaterialTheme.colorScheme.onSurface
     val color = original.copy(alpha = if (enabled) 1f else .38f)
-    DesktopButtonSurface(onClick, modifier.heightIn(min = size.height.dp), enabled, LocalGlassBackdrop.current,
+    DesktopButtonSurface(onClick, modifier.heightIn(min = size.height.dp), enabled, backdrop,
         ConvexCapsule, Color.Unspecified, color) {
         Row(
             modifier = Modifier.padding(horizontal = size.horizontalPadding.dp).retainMenuAnchorForeground(),
@@ -197,7 +202,10 @@ internal fun DesktopButtonSurface(
             }
             drawContent()
         })
-        CompositionLocalProvider(LocalContentColor provides contentColor) {
+        val environment = LocalGlassColors.current
+        val ink = resolvedToolbarInk(environment, backdrop, group != null)
+        CompositionLocalProvider(LocalContentColor provides contentColor, LocalGlassColors provides ink,
+            LocalGlassContentColor provides (if (ink != environment) contentColor else LocalGlassContentColor.current)) {
             val recording = if (sources != null && foreground != null) Modifier
                 .onGloballyPositioned { sources.placeNeighbor(member, foreground, it) { memberActive.value() } }
                 .drawWithContent {

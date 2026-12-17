@@ -3,6 +3,7 @@ package io.github.lladlam.winglass.glass.render
 
 import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.geometry.Rect as ComposeRect
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asComposeCanvas
@@ -60,25 +61,24 @@ internal class DesktopLuminanceProbe : AutoCloseable {
     private var scratch: Surface? = null
     private var lastShader: Shader? = null
     private var lastTransform: FloatArray? = null
-    private var lastWidth = 0
-    private var lastHeight = 0
+    private var lastRegion: ComposeRect? = null
     private var lastOffset = Offset.Zero
     var sampledCount = 0
         private set
 
     /** A null result leaves a prior hysteresis target unchanged (no new valid sample). */
-    fun sample(frame: BackdropFrame, target: LayoutCoordinates): Float? {
+    fun sample(frame: BackdropFrame, target: LayoutCoordinates, region: ComposeRect? = null): Float? {
         val source = frame.sourceLevel() ?: return null
         val transform = backdropTransform(frame.sourceCoordinates, target, crossWindow = false) ?: return null
-        val w = target.size.width
-        val h = target.size.height
-        if (w < 1 || h < 1) return null
+        val bounds = region ?: ComposeRect(0f, 0f, target.size.width.toFloat(), target.size.height.toFloat())
+        val w = bounds.width
+        val h = bounds.height
+        if (!bounds.topLeft.isValid() || !w.isFinite() || !h.isFinite() || w < 1f || h < 1f) return null
         val offset = frame.sampleOffset
-        if (lastShader === source.shader && lastWidth == w && lastHeight == h &&
+        if (lastShader === source.shader && lastRegion == bounds &&
             lastOffset == offset && lastTransform?.contentEquals(transform.values) == true) return null
         lastShader = source.shader
-        lastWidth = w
-        lastHeight = h
+        lastRegion = bounds
         lastOffset = offset
         lastTransform = transform.values.copyOf()
         val raster = scratch ?: Surface.makeRasterN32Premul(16, 16).also { scratch = it }
@@ -87,6 +87,7 @@ internal class DesktopLuminanceProbe : AutoCloseable {
         canvas.save()
         try {
             canvas.scale(16f / w, 16f / h)
+            canvas.translate(-bounds.left, -bounds.top)
             canvas.asComposeCanvas().concat(transform)
             canvas.translate(-offset.x, -offset.y)
             Paint().use { paint ->

@@ -1,0 +1,82 @@
+package io.github.lladlam.winglass.sample
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.absoluteOffset
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.AbsoluteAlignment
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import io.github.lladlam.winglass.GlassBackdropHost
+import io.github.lladlam.winglass.core.GlassAppearance
+import io.github.lladlam.winglass.core.GlasmioTheme
+import io.github.lladlam.winglass.glass.render.LocalGlassAdaptiveLuminanceRange
+import io.github.lladlam.winglass.ui.GlasmioIconButton
+import io.github.lladlam.winglass.ui.GlasmioToolbarActionGroup
+import io.github.lladlam.winglass.scaffold.GlasmioToolbarActionStyle
+
+/** Exercises both member foregrounds and the contact shader without a mock backdrop. */
+@Composable
+internal fun AdaptiveToolbarFixture(dark: Boolean, rtl: Boolean, reduced: Boolean, separated: Boolean) {
+    var lane by remember { mutableIntStateOf(1) }
+    val style = if (separated) GlasmioToolbarActionStyle.Separated else GlasmioToolbarActionStyle.Merged
+    GlasmioTheme(isDark = dark, appearance = GlassAppearance(
+        adaptiveColorScheme = true, reduceTransparency = reduced,
+    )) {
+        CompositionLocalProvider(LocalLayoutDirection provides if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr,
+            LocalGlassAdaptiveLuminanceRange provides (.2f.. .5f)) {
+            GlassBackdropHost(
+                Modifier.fillMaxSize(),
+                sampledContent = {
+                    Canvas(Modifier.fillMaxSize()) {
+                        val width = size.width / 3f
+                        listOf(Color(0xff181818), Color(0xff555555), Color(0xffdadada)).forEachIndexed { i, color ->
+                            drawRect(color, Offset(width * i, 0f), Size(width + 1f, size.height))
+                        }
+                    }
+                },
+                overlayContent = {
+                    Box(Modifier.fillMaxSize(), contentAlignment = AbsoluteAlignment.TopLeft) {
+                        GlasmioToolbarActionGroup(Modifier.absoluteOffset((100 + 300 * lane).dp, 115.dp), style) {
+                            GlasmioIconButton(onClick = { println("WG_TOOLBAR_ACTION primary") }, size = 52.dp) {
+                                Box(Modifier.size(13.dp).background(LocalContentColor.current))
+                            }
+                            GlasmioIconButton(onClick = { println("WG_TOOLBAR_ACTION sibling") }, size = 52.dp) {
+                                Box(Modifier.size(13.dp).background(LocalContentColor.current))
+                                Box(Modifier.align(Alignment.BottomCenter).size(8.dp).background(Color(0xff29bb76)))
+                            }
+                        }
+                        GlasmioToolbarActionGroup(Modifier.absoluteOffset(713.dp, 245.dp), style) {
+                            GlasmioIconButton(onClick = {}, size = 52.dp) {
+                                Box(Modifier.size(13.dp).background(LocalContentColor.current))
+                            }
+                        }
+                        listOf("Dark", "Gray", "Light").forEachIndexed { i, name ->
+                            Box(Modifier.absoluteOffset((25 + 94 * i).dp, 27.dp).size(83.dp, 34.dp)
+                                .background(Color(0xfff6e4ad)).clickable { lane = i }, contentAlignment = Alignment.Center) {
+                                Text(name, color = Color.Black)
+                            }
+                        }
+                    }
+                },
+            )
+        }
+    }
+}

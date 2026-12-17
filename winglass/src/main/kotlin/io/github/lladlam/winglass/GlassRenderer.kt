@@ -168,7 +168,7 @@ internal fun DrawScope.drawGlass(
                 menu.toolbarPress?.let { builder.bindToolbarPress(it) }
                 menuGaussian?.bind(builder)
             }
-            builder.uniform("nativeEdgeDark", if (native.dark) 1f else 0f)
+            builder.uniform("nativeEdgeDark", native.edgeDarkFraction ?: if (native.dark) 1f else 0f)
             builder.uniform("nativeEdgeClear", if (native.clear) 1f else 0f)
             builder.uniform("outerStrokeEnabled", if (allowOuterStroke) 1f else 0f)
             builder.uniform("controlProfile", native.controlKind, native.lift, native.belowAmount, native.aberration)

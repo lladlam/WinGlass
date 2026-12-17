@@ -60,6 +60,7 @@ fun main(args: Array<String>) = application {
     val messages = "--message-fixture" in args
     val traceMessageKeys = messages && java.lang.Boolean.getBoolean("winglass.qa.traceMessageFocus")
     val glasmioCatalog = "--glasmio-catalog" in args
+    val adaptiveToolbar = "--adaptive-toolbar-fixture" in args
     val adaptiveAppearance = "--adaptive-appearance-fixture" in args
     val catalogFontScale = args.firstOrNull { it.startsWith("--catalog-font-scale=") }
         ?.substringAfter('=')?.toFloatOrNull()?.takeIf { it in 1f..2f }
@@ -82,7 +83,7 @@ fun main(args: Array<String>) = application {
         },
         undecorated = capturePath != null,
         resizable = capturePath == null,
-        title = if (listSwipe) "WinGlass list swipe fixture" else if (adaptiveAppearance) "WinGlass adaptive appearance fixture" else if (glasmioCatalog) "WinGlass Glasmio catalog" else if (bottomLensPlane) "WinGlass bottom lens plane fixture" else if (bottomContact) "WinGlass bottom contact fixture" else if (button) "WinGlass button fixture" else if (sheetDetent) "WinGlass sheet detent fixture" else if (editing) "WinGlass editing fixture" else if (messages) "WinGlass message fixture" else if (sidebarExtension) "WinGlass sidebar extension fixture" else if (scaffold) "WinGlass scaffold fixture" else if (toolbarContour) "WinGlass toolbar contour fixture" else if (keyedToolbar) "WinGlass keyed toolbar fixture" else if (toolbar) "WinGlass toolbar fixture" else if (volume) "WinGlass volume fixture" else if (rangeProbe) "WinGlass range probe" else if (toolbarMenu) "WinGlass toolbar menu fixture" else if (headerGesture) "WinGlass header gesture fixture" else if (anchorMenu) "WinGlass menu anchor fixture" else if (menu) "WinGlass menu fixture" else if (optics) "WinGlass optical fixture" else "WinGlass",
+        title = if (listSwipe) "WinGlass list swipe fixture" else if (adaptiveToolbar) "WinGlass adaptive toolbar fixture" else if (adaptiveAppearance) "WinGlass adaptive appearance fixture" else if (glasmioCatalog) "WinGlass Glasmio catalog" else if (bottomLensPlane) "WinGlass bottom lens plane fixture" else if (bottomContact) "WinGlass bottom contact fixture" else if (button) "WinGlass button fixture" else if (sheetDetent) "WinGlass sheet detent fixture" else if (editing) "WinGlass editing fixture" else if (messages) "WinGlass message fixture" else if (sidebarExtension) "WinGlass sidebar extension fixture" else if (scaffold) "WinGlass scaffold fixture" else if (toolbarContour) "WinGlass toolbar contour fixture" else if (keyedToolbar) "WinGlass keyed toolbar fixture" else if (toolbar) "WinGlass toolbar fixture" else if (volume) "WinGlass volume fixture" else if (rangeProbe) "WinGlass range probe" else if (toolbarMenu) "WinGlass toolbar menu fixture" else if (headerGesture) "WinGlass header gesture fixture" else if (anchorMenu) "WinGlass menu anchor fixture" else if (menu) "WinGlass menu fixture" else if (optics) "WinGlass optical fixture" else "WinGlass",
         state = rememberWindowState(width = if (sheetDetent && "--narrow-sheet-fixture" in args) 490.dp else 900.dp,
             height = when {
                 sheetDetent && "--sheet-compact-window" in args -> 360.dp
@@ -91,6 +92,7 @@ fun main(args: Array<String>) = application {
             }),
     ) {
         if (listSwipe) ListSwipeFixture(darkFixture, "--rtl" in args, "--leading" in args)
+        else if (adaptiveToolbar) AdaptiveToolbarFixture(darkFixture, "--rtl" in args, "--reduced" in args, "--separated" in args)
         else if (adaptiveAppearance) AdaptiveAppearanceFixture(darkFixture, "--reduced" in args)
         else if (glasmioCatalog) {
             val base = LocalDensity.current
