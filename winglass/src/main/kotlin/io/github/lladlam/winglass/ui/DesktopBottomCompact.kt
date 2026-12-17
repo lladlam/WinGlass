@@ -30,3 +30,19 @@ internal fun desktopBottomCompactSize(
     val main = (fullOpen + (target - fullOpen) * p).roundToInt().coerceIn(0, available)
     return DesktopBottomCompactSize(main, auxiliary, height)
 }
+
+
+// The artwork center is solved from endpoints, not from cells whose widths are
+// already changing this frame. Slot identities stay stable during pointer handoff.
+internal fun desktopBottomTabCenter(
+    expandedWidth: Float, compactWidth: Float, index: Int, count: Int,
+    progress: Float, selectedArtwork: Boolean,
+): Float {
+    val t = normalizedBottomCompact(progress)
+    val slot = (index.coerceIn(0, count.coerceAtLeast(1) - 1) + .5f) / count.coerceAtLeast(1)
+    val from = expandedWidth * slot
+    val to = compactWidth * if (selectedArtwork) .5f else slot
+    return from + (to - from) * t
+}
+
+internal fun desktopBottomLabelAlpha(progress: Float): Float = 1f - normalizedBottomCompact(progress)

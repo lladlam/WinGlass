@@ -111,6 +111,7 @@ internal fun <T> DesktopNavigationCapsule(
     backdrop: Backdrop,
     drawSurface: Boolean = true,
     onItemBoundsChanged: ((T, Rect) -> Unit)? = null,
+    onItemIconBoundsChanged: ((T, Rect) -> Unit)? = null,
     onReselect: ((T) -> Unit)? = null,
     hideItem: (T) -> Boolean = { false },
     distributePortraitItems: Boolean = false,
@@ -141,7 +142,7 @@ internal fun <T> DesktopNavigationCapsule(
     val compactTarget = compactItemKey ?: selected
     val compactOwnsInput = morphProgress != null && bottomCompactOwnsInput(morph)
     val compactDescription = items.firstOrNull { it.key == compactTarget }?.contentDescription
-    val showNonselected = if (morphProgress == null) 1f else (1f - morph / .70f).coerceIn(0f, 1f)
+    val showNonselected = if (morphProgress == null) 1f else desktopBottomLabelAlpha(morph)
     val shellPointer = remember { TopTabShellPointer() }
     var outerWidth by remember { mutableIntStateOf(0) }
     val drivesTopShell = isAdaptiveTop && interactive && drawSurface && appearance.usesRefraction
@@ -359,8 +360,12 @@ internal fun <T> DesktopNavigationCapsule(
                                 scaleY = local
                             } else Modifier
                             Box(paint) {
-                                DesktopNavigationTabLabel(item, style, compact, chosen || (keepsIcon && compactOwnsInput),
-                                    morphProgress?.let { morph })
+                                DesktopNavigationTabLabel(item, style, compact, chosen,
+                                    morph = morphProgress?.let { morph },
+                                    collapseLabel = keepsIcon || chosen,
+                                    onIconBoundsChanged = onItemIconBoundsChanged?.let { cb ->
+                                        { bounds -> cb(item.key, bounds) }
+                                    })
                             }
                         }
                     }
@@ -380,24 +385,26 @@ internal fun <T> DesktopNavigationCapsule(
                 Layout(content = tabCells, modifier = Modifier.fillMaxSize()) { measurables, constraints ->
                     val width = constraints.maxWidth
                     val height = constraints.maxHeight
-                    val shared = (width / measurables.size.coerceAtLeast(1)).coerceAtLeast(0)
+                    val count = measurables.size.coerceAtLeast(1)
+                    val inset = 2 * tabCapsulePadding.roundToPx()
+                    val expanded = platterExpandedWidth?.invoke()?.let { it * density.density - inset }
+                        ?.takeIf { it > 0 } ?: width.toFloat()
+                    val compactWidth = (platterCompactSize.roundToPx() - inset).coerceAtLeast(0).toFloat()
                     val target = visibleItems.indexOfFirst { it.key == compactTarget }
+                    val anchor = visibleItems.indexOfFirst { it.key == selected }
                     val slots = measurables.mapIndexed { index, item ->
-                        // At either end we avoid negative widths even for a very narrow window.
-                        val floor = minOf(shared, 58.dp.roundToPx())
-                        val currentMax = if (index == target) maxOf(shared, (width * morph).roundToInt()) else shared
-                        item.measure(Constraints(minWidth = minOf(floor, currentMax),
-                            maxWidth = currentMax, minHeight = height, maxHeight = height))
+                        val selectedArtwork = index == target || index == anchor
+                        // Preserve the icon size while cells collapse, without inflating hit targets.
+                        val slot = width / count
+                        val actual = if (selectedArtwork) maxOf(slot, style.iconSize.roundToPx()).coerceAtMost(width) else slot
+                        item.measure(Constraints.fixed(actual, height))
                     }
-                    val space = (width - slots.sumOf { it.width }).coerceAtLeast(0)
                     layout(width, height) {
-                        var edge = 0
                         slots.forEachIndexed { index, cell ->
-                            val natural = edge + if (slots.size > 1) space * index / (slots.size - 1) else space / 2
-                            val landing = (width - cell.width) / 2
-                            val x = (natural + (landing - natural) * morph).roundToInt()
+                            val center = desktopBottomTabCenter(expanded, compactWidth, index, count, morph,
+                                index == target || index == anchor)
+                            val x = (center - cell.width / 2f).roundToInt()
                             cell.placeRelative(x, 0, zIndex = if (index == target) 1f else 0f)
-                            edge += cell.width
                         }
                     }
                 }
@@ -511,9 +518,12 @@ private fun <T> DesktopNavigationTabLabel(
     compact: Boolean,
     chosen: Boolean,
     morph: Float? = null,
+    collapseLabel: Boolean = true,
+    onIconBoundsChanged: ((Rect) -> Unit)? = null,
 ) {
     val colors = GlasmioTheme.colors
     val color = if (chosen) colors.accent else colors.content
+    val trace = remember { java.lang.Boolean.getBoolean("winglass.qa.traceBottomHandoff") }
     val label: @Composable () -> Unit = {
         if (morph == null) {
             AnimatedVisibility(!compact) {
@@ -521,7 +531,7 @@ private fun <T> DesktopNavigationTabLabel(
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         } else {
-            val reveal = (1f - morph / .72f).coerceIn(0f, 1f)
+            val reveal = if (collapseLabel) desktopBottomLabelAlpha(morph) else 1f
             if (reveal > 0f) Text(item.label, Modifier.alpha(reveal).layout { m, c ->
                 val child = m.measure(c.copy(minWidth = 0, minHeight = 0))
                 val w = if (style == GlasmioNavigationBarStyle.Horizontal) (child.width * reveal).roundToInt() else child.width
@@ -530,8 +540,15 @@ private fun <T> DesktopNavigationTabLabel(
             }, style = IosTypography.caption, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
-    val symbolSize = style.iconSize + (28.dp - style.iconSize) * (morph ?: 0f)
-    val icon: @Composable () -> Unit = { SfIcon(item.symbol, null, tint = color, size = symbolSize) }
+    val icon: @Composable () -> Unit = {
+        val capture = if (onIconBoundsChanged == null && !(trace && morph != null)) Modifier
+        else Modifier.onGloballyPositioned {
+            val bounds = it.boundsInWindow()
+            onIconBoundsChanged?.invoke(bounds)
+            if (trace && morph != null) println("NAVICON ${item.key} $morph ${bounds.center.x} ${bounds.center.y} ${bounds.width} ${bounds.height}")
+        }
+        SfIcon(item.symbol, null, modifier = capture, tint = color, size = style.iconSize)
+    }
     if (style == GlasmioNavigationBarStyle.Horizontal) {
         Row(Modifier.padding(horizontal = LocalDesktopTopTabPadding.current * (1f - (morph ?: 0f))),
             horizontalArrangement = Arrangement.spacedBy(tabLabelGap * (1f - (morph ?: 0f))),

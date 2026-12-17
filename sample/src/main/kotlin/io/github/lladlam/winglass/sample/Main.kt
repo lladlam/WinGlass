@@ -84,7 +84,7 @@ fun main(args: Array<String>) = application {
             CompositionLocalProvider(LocalDensity provides
                 (catalogFontScale?.let { Density(base.density, it) } ?: base)) { GlasmioCatalogPort() }
         } else if (bottomLensPlane) BottomLensPlaneFixture(darkFixture, "--reduced" in args, "--rtl" in args, "--blank-marker" !in args,
-            pressDetached = "--press-detached" in args, pressScale = "--press-scale" in args, lensAffine = "--lens-affine" in args) else if (bottomContact) BottomContactFixture(darkFixture, "--reduced" in args, "--rtl" in args) else if (button) ButtonFixture(darkFixture) else if (sheetDetent) SheetDetentFixture(darkFixture, "--reduced" in args, "--cells" in args,
+            pressDetached = "--press-detached" in args, pressScale = "--press-scale" in args, lensAffine = "--lens-affine" in args) else if (bottomContact) BottomContactFixture(darkFixture, "--reduced" in args, "--rtl" in args, "--handoff-probe" in args) else if (button) ButtonFixture(darkFixture) else if (sheetDetent) SheetDetentFixture(darkFixture, "--reduced" in args, "--cells" in args,
             customBackground = "--custom-sheet-background" in args, topBar = "--sheet-top-bar" in args,
             scrollEdge = "--sheet-scroll-edge" in args, rtl = "--rtl" in args,
             lensFixture = "--sheet-lens-fixture" in args, programmatic = "--sheet-programmatic-fixture" in args,

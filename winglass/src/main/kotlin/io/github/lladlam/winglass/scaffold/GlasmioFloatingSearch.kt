@@ -27,7 +27,6 @@ import io.github.lladlam.winglass.icons.SfIcon
 import io.github.lladlam.winglass.ui.DesktopNavigationCapsule
 import io.github.lladlam.winglass.ui.desktopBottomCompactSize
 import io.github.lladlam.winglass.ui.normalizedBottomCompact
-import io.github.lladlam.winglass.ui.bottomCompactOwnsInput
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.rememberTextMeasurer
 import io.github.lladlam.winglass.core.IosTypography
@@ -219,6 +218,9 @@ fun <T> GlasmioNavigationBarWithTrailingItem(
         }
     } else Int.MAX_VALUE
     var platterExpandedPx by remember { mutableIntStateOf(0) }
+    val layoutDirection = androidx.compose.ui.platform.LocalLayoutDirection.current
+    var hostOrigin by remember(layoutDirection, style) { androidx.compose.runtime.mutableStateOf(Offset.Zero) }
+    var trailingArtwork by remember(layoutDirection, style, mainItems) { androidx.compose.runtime.mutableStateOf<Rect?>(null) }
     val active = { detachTrailingItem || progress() > 0f }
     val independentlySelectable = { detachTrailingItem || progress() >= .5f }
     val select: (T) -> Unit = { key ->
@@ -226,6 +228,7 @@ fun <T> GlasmioNavigationBarWithTrailingItem(
     }
     BottomNavigationContact(backdrop, modifier, mergedProgress = compactProgress.takeUnless { detachTrailingItem }) {
         Layout(
+            modifier = Modifier.onGloballyPositioned { hostOrigin = it.localToWindow(Offset.Zero) },
             content = {
                 DesktopNavigationCapsule(
                     mainItems, selectedKey, select, Modifier, style, compact = false, backdrop = backdrop,
@@ -234,7 +237,9 @@ fun <T> GlasmioNavigationBarWithTrailingItem(
                     onItemBoundsChanged = { key, bounds ->
                         if (key != trailingItem.key || !active()) onItemBoundsChanged?.invoke(key, bounds)
                     },
-                    hideItem = { it == trailingItem.key && !detachTrailingItem && bottomCompactOwnsInput(progress()) },
+                    onItemIconBoundsChanged = if (!detachTrailingItem) ({ key, bounds ->
+                        if (key == trailingItem.key && progress() == 0f) trailingArtwork = bounds
+                    }) else null,
                     morphProgress = compactProgress,
                     platterCompactSize = compactSize,
                     platterExpandedWidth = { platterExpandedPx / density.density },
@@ -258,8 +263,12 @@ fun <T> GlasmioNavigationBarWithTrailingItem(
                         size = style.surfaceHeight,
                     ) {
                         SfIcon(trailingItem.symbol, trailingItem.contentDescription,
+                            modifier = if (detachTrailingItem) Modifier else Modifier.graphicsLayer {
+                                val y = trailingArtwork?.center?.y?.minus(hostOrigin.y) ?: style.surfaceHeight.toPx() / 2f
+                                translationY = (y - style.surfaceHeight.toPx() / 2f) * (1f - progress())
+                            },
                             tint = if (selectedKey == trailingItem.key) colors.accent else colors.content,
-                            size = style.iconSize + (28.dp - style.iconSize) * progress())
+                            size = style.iconSize)
                     }
                 }
             },
@@ -289,8 +298,12 @@ fun <T> GlasmioNavigationBarWithTrailingItem(
                     // The auxiliary leaves its original expanded cell and travels independently
                     // of the main shell shrinking, preserving its click and material identity.
                     val startLimit = minOf(width, horizontalLimit)
-                    val start = (if (horizontal) (width - startLimit) / 2f else 0f) +
-                        startLimit * (1f - .5f / mainItems.size) - auxiliary.width / 2f
+                    val fallback = (if (horizontal) (width - startLimit) / 2f else 0f) +
+                        startLimit * (1f - .5f / mainItems.size)
+                    val artworkX = trailingArtwork?.center?.x?.minus(hostOrigin.x)
+                    val logical = artworkX?.let { if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Ltr) it else width - it }
+                        ?: fallback
+                    val start = logical - auxiliary.width / 2f
                     auxiliary.placeRelative((start + (target - start) * at).roundToInt().coerceIn(0, target), auxY)
                 }
             }

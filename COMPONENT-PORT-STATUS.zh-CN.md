@@ -1,6 +1,6 @@
 # Glasmio 全 UI 移植闸门
 
-源版本：Glasmio `c0c1950b757e48cba9e44ec153e54452b48d37a3`。最新核验的 GitHub `main` 是 `d2a2dea1a33a4260d3044487e7d54cf6a00f890a`，包含级联菜单标题动效、Sheet 实时换色和自定义背景取色，以及之前的自适应导航。后续[Sheet 顶栏下的滚动过渡](OPTICS-SHEET-SCROLL-EDGE.zh-CN.md)尚未推送。
+源版本：Glasmio `c0c1950b757e48cba9e44ec153e54452b48d37a3`。最新核验的 GitHub `main` 是 [`e00581e`](https://github.com/lladlam/WinGlass/commit/e00581e7b1080777f80ab81a3091b40c9e95c0fe)，是包含 Sheet 交互及底栏高光、回弹、可选独立折射的阶段提交，并非发布版。
 
 ## 本轮代码和可运行入口
 

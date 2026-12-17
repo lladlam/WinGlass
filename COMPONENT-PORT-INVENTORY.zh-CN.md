@@ -28,6 +28,8 @@ python tools/glasmio_inventory.py --glasmio ../Glasmio --format json
 
 首次复查已经从 **131 → 150** 个源端声明观察到同名候选（源端总数仍为 197）。Scaffold 的同名候选从 34 → 52（全部候选存在），UI 从 78 → 79；桌面含动效线索文件从 48 → 55。新增的 `GlasmioFloatingSearch.kt`、`GlasmioScaffold.kt`、`IosPinnedListPage.kt`、`SelectionMenus.kt` 可覆盖下表此前标记缺少入口的一部分，**仍须逐重载对照及运行验证**。此时仍见无同名的通用 ContextMenu、Sidebar 子组件、ScrollableTabRow、ToolbarTitle、SheetButton、SearchToolbar 与 grouped list separator 等；这份阶段快照不阻碍后来补齐，应重跑工具判定最新工作树。
 
+最新静态复扫（源版本不变）：197 个源声明中 180 个有同名候选，桌面动效候选文件 73 份。这里仍不能证明重载、行为或像素覆盖；17 个未匹配声明对应 15 个独立名字，主要集中在底栏/菜单/材质的公开低层入口及 Android 平台边界。扩展函数仍可能漏报（例如已有 glasmioMenuAnchor 的状态重载）。后续应按签名和实际用例判定哪些已有等价替代，不靠加空包装追计数。
+
 ## 控件族与验收（并行移植前基线）
 
 - **可对照**：桌面有可定位入口，不表示通过。

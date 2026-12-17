@@ -14,6 +14,8 @@ import androidx.compose.ui.draw.drawWithContent
 import kotlinx.coroutines.delay
 import java.util.concurrent.atomic.AtomicInteger
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import io.github.lladlam.winglass.WinGlassTheme
@@ -24,7 +26,7 @@ import io.github.lladlam.winglass.scaffold.GlasmioNavigationBarWithTrailingItem
 import io.github.lladlam.winglass.ui.GlasmioTabItem
 
 @Composable
-internal fun BottomContactFixture(dark: Boolean, reduced: Boolean, rtl: Boolean) {
+internal fun BottomContactFixture(dark: Boolean, reduced: Boolean, rtl: Boolean, handoffProbe: Boolean = false) {
     WinGlassTheme(dark = dark, appearance = GlassAppearance(true, reduced)) {
         CompositionLocalProvider(LocalLayoutDirection provides if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr) {
             var selection by remember { mutableStateOf("Library") }
@@ -38,7 +40,9 @@ internal fun BottomContactFixture(dark: Boolean, reduced: Boolean, rtl: Boolean)
                 }
             }
             LaunchedEffect(selection) { println("NAVSELECT $selection") }
-            val progress = animateFloatAsState(if (compact) 1f else 0f, spring(.82f, 140f), label = "FixtureCompact")
+            val animated = animateFloatAsState(if (compact) 1f else 0f, spring(.82f, 140f), label = "FixtureCompact")
+            val staged = remember { mutableFloatStateOf(0f) }
+            val progress = if (handoffProbe) staged else animated
             LaunchedEffect(progress) {
                 snapshotFlow { progress.value to compact }.collect { (p, requested) ->
                     println("NAVCOMPACT $p $requested")
@@ -67,8 +71,23 @@ internal fun BottomContactFixture(dark: Boolean, reduced: Boolean, rtl: Boolean)
                         Button(onClick = { detached = !detached }) { Text(if (detached) "Detach mode" else "Merge mode") }
                         Button(onClick = { compact = !compact }) { Text(if (compact) "Collapse target" else "Expand target") }
                     }
+                    if (handoffProbe) {
+                        Row(Modifier.align(Alignment.TopCenter).padding(top = 84.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            listOf(0f, .25f, .5f, .70f, .74f, .78f, 1f).forEachIndexed { index, value ->
+                                Button(onClick = { staged.floatValue = value }, modifier = Modifier.width(54.dp)
+                                    .onGloballyPositioned {
+                                        val center = it.boundsInWindow().center
+                                        println("NAVSTAGE $index ${center.x} ${center.y}")
+                                    }) { Text(index.toString()) }
+                            }
+                        }
+                    }
                     GlasmioNavigationBarWithTrailingItem(
-                        items, trailing, selection, { selection = it }, { compact = false }, progress,
+                        items, trailing, selection, { selection = it }, {
+                            compact = false; staged.floatValue = 0f
+                            if (handoffProbe) println("NAVEXPAND $selection")
+                        }, progress,
                         Modifier.align(Alignment.BottomCenter).padding(bottom = 28.dp).width(360.dp),
                         detachTrailingItem = detached,
                         onItemBoundsChanged = { key, r -> println("NAV $key ${r.left} ${r.top} ${r.right} ${r.bottom}") },
