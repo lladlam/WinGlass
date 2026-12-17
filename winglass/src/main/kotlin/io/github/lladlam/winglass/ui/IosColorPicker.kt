@@ -3,11 +3,14 @@ package io.github.lladlam.winglass.ui
 
 import io.github.lladlam.winglass.core.*
 import io.github.lladlam.winglass.glass.*
+import io.github.lladlam.winglass.glass.render.backdrops.emptyBackdrop
+import io.github.lladlam.winglass.glass.render.backdrops.rememberCanvasBackdrop
 import io.github.lladlam.winglass.icons.*
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -29,8 +32,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -43,14 +47,24 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.contentDescription
@@ -191,7 +205,7 @@ fun GlasmioColorPicker(
             ) {
                 IosOpacitySlider(
                     value = opacity,
-
+                    color = color.copy(alpha = 1f),
                     label = labels.opacity,
                     onValueChange = { next ->
                         opacity = next
@@ -212,7 +226,7 @@ fun GlasmioColorPicker(
                         .padding(vertical = 6.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text("${(opacity * 100).toInt()}%", style = percentageStyle, maxLines = 1)
+                    Text("${(opacity * 100).roundToInt()}%", style = percentageStyle, maxLines = 1)
                 }
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(LocalGlassColors.current.separator))
@@ -256,10 +270,159 @@ fun GlasmioColorPicker(
 @Composable
 private fun IosOpacitySlider(
     value: Float,
+    color: Color,
     label: String,
     onValueChange: (Float) -> Unit,
     modifier: Modifier = Modifier,
-) = GlasmioSlider(value, onValueChange, modifier.semantics { contentDescription = label })
+) {
+    val appearance = LocalGlassAppearance.current
+    val accent = LocalGlassColors.current.accent
+    val ltr = LocalLayoutDirection.current == LayoutDirection.Ltr
+    val density = LocalDensity.current
+    val focus = remember { FocusRequester() }
+    var focused by remember { mutableStateOf(false) }
+    val cursor = remember { OpacitySliderCursor(value) }
+    SideEffect { cursor.sync(value) }
+    val currentChange by rememberUpdatedState(onValueChange)
+    val update: (Float) -> Boolean = { next ->
+        if (cursor.update(next)) {
+            currentChange(cursor.value)
+            true
+        } else false
+    }
+    val currentUpdate by rememberUpdatedState(update)
+    val scope = rememberCoroutineScope()
+    val animation = remember(scope, appearance.usesRefraction) {
+        DampedDragAnimation(
+            animationScope = scope,
+            initialValue = value,
+            valueRange = 0f..1f,
+            visibilityThreshold = 0.001f,
+            initialScale = 1f,
+            pressedScale = 1.55f,
+            onDragStarted = {},
+            onDragStopped = {},
+            onDrag = { _, _ -> },
+            lensStyle = NativeControlLensStyle.SliderThumb,
+        )
+    }
+    val lifted = appearance.usesRefraction && animation.pressProgress > 0f
+    val gradient = remember(color, ltr) {
+        val stops = listOf(color.copy(alpha = 0f), color)
+        Brush.horizontalGradient(if (ltr) stops else stops.asReversed())
+    }
+    BoxWithConstraints(
+        modifier.swipeBackExcluded()
+            .height(34.dp)
+            .focusRequester(focus)
+            .onFocusChanged { focused = it.isFocused }
+            .onKeyEvent { event ->
+                if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
+                val next = cursor.target(ltr, event.key) ?: return@onKeyEvent false
+                update(next)
+                true
+            }
+            .focusable()
+            .progressSemantics(value)
+            .semantics {
+                contentDescription = label
+                setProgress(action = update)
+            },
+    ) {
+        val width = constraints.maxWidth
+        val knob = with(density) { 34.dp.roundToPx() }.coerceAtMost(width)
+        val travel = width - knob
+        // Replay only the local track and the existing sheet plate inside the lifted lens.
+        // Alpha changes move the thumb and update the swatch without rebuilding this RGB gradient.
+        val paint: DrawScope.() -> Unit = remember(gradient) {
+            {
+                val cell = size.height / 3f
+                if (cell > 0f) {
+                    val columns = ceil(size.width / cell).toInt()
+                    val cellSize = Size(cell, cell)
+                    for (row in 0 until 3) for (column in 0 until columns) {
+                        drawRect(if ((row + column) % 2 == 0) Color.White else Color.Black,
+                            topLeft = Offset(column * cell, row * cell), size = cellSize)
+                    }
+                    drawRect(gradient)
+                }
+            }
+        }
+        val scene = LocalGlassBackdrop.current
+        val sheet = LocalDesktopSheetLens.current?.takeIf { it.base === scene && appearance.usesRefraction }
+        val fallback = rememberCanvasBackdrop(LocalGlassColors.current.groupedBackground)
+        val plate = if (appearance.usesRefraction) {
+            rememberDesktopControlLensPlate(sheet ?: if (scene === emptyBackdrop()) fallback else scene, CircleShape, paint)
+        } else null
+        Box(Modifier.fillMaxSize().then(plate?.anchor ?: Modifier)) {
+            Box(Modifier.fillMaxSize().clip(CircleShape).drawBehind(paint))
+            if (focused) Box(Modifier.fillMaxSize().border(1.dp, accent, CircleShape))
+            val thumb = Modifier.align(Alignment.CenterStart)
+                .offset { IntOffset((travel * value).roundToInt(), 0) }
+                .size(with(density) { knob.toDp() })
+            if (lifted && plate != null) {
+                // Pass the already-located plate as the first-frame source. Waiting for
+                // a mounted lens to discover it through a modifier local can leave a
+                // repeated hold on the sheet's opaque fallback.
+                DisposableEffect(sheet) {
+                    val detach = sheet?.attach()
+                    onDispose { detach?.invoke() }
+                }
+                GlassControlLens(
+                    NativeControlLensStyle.SliderThumb, animation.pressProgress,
+                    thumb.desktopControlLensGeometry(NativeControlLensStyle.SliderThumb, { animation.pressProgress }),
+                    backdrop = plate.backdrop,
+                    restingColor = Color.White,
+                ) {}
+            } else Box(thumb.shadow(2.dp, CircleShape).background(Color.White, CircleShape))
+        }
+        Box(Modifier.fillMaxSize().pointerInput(width, knob, ltr, animation, appearance.usesRefraction) {
+            fun logicalX(x: Float) = if (ltr) x else width - x
+            fun submit(x: Float) { if (travel > 0) currentUpdate(sliderTrackFraction(x, width, knob)) }
+            awaitEachGesture {
+                val down = awaitFirstDown()
+                if (travel <= 0) return@awaitEachGesture
+                focus.requestFocus()
+                val center = travel * cursor.value + knob / 2f
+                val grab = logicalX(down.position.x) - center
+                val startsOnThumb = abs(grab) <= knob / 2f
+                if (appearance.usesRefraction && startsOnThumb) animation.press()
+                var dragging = false
+                try {
+                    awaitHorizontalControlGesture(
+                        down,
+                        onTap = { up -> if (!startsOnThumb) submit(logicalX(up.position.x)) },
+                        onDrag = { _, position, _ ->
+                            if (!dragging) {
+                                dragging = true
+                                if (appearance.usesRefraction && !startsOnThumb) animation.press()
+                            }
+                            submit(logicalX(position.x) - if (startsOnThumb) grab else 0f)
+                        },
+                    )
+                } finally {
+                    if (appearance.usesRefraction && (startsOnThumb || dragging)) animation.release()
+                }
+            }
+        })
+    }
+}
+
+/** Keep input events cumulative even when the parent hasn't recomposed yet. */
+internal class OpacitySliderCursor(initial: Float) {
+    var value = initial
+        private set
+
+    fun sync(value: Float) { this.value = value }
+    fun target(ltr: Boolean, key: Key): Float? = sliderKeyboardFraction(value, ltr, key)
+    fun update(requested: Float): Boolean {
+        if (!requested.isFinite()) return false
+        val next = requested.coerceIn(0f, 1f)
+        if (next == value) return false
+        value = next
+        return true
+    }
+}
 
 @Composable
 private fun ColorDot(

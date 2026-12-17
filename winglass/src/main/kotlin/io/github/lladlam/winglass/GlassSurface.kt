@@ -41,6 +41,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -68,8 +69,12 @@ private class ControlContentFrame : AutoCloseable {
 
 private data class AdaptiveSurfacePose(val origin: Offset, val xAxis: Offset, val yAxis: Offset)
 
-private class SurfacePlacement {
-    var coordinates: LayoutCoordinates? = null
+private class SurfacePlacement(observable: Boolean) {
+    private val liveCoordinates = if (observable) mutableStateOf<LayoutCoordinates?>(null) else null
+    private var passiveCoordinates: LayoutCoordinates? = null
+    var coordinates: LayoutCoordinates?
+        get() = if (liveCoordinates != null) liveCoordinates.value else passiveCoordinates
+        set(value) { if (liveCoordinates != null) liveCoordinates.value = value else passiveCoordinates = value }
 }
 
 /** Draws an in-window glass material, with an opaque theme surface when sampling is unavailable. */
@@ -162,15 +167,19 @@ internal fun OpticalGlassSurface(
         }
         epoch
     } else null
-    val placement = remember { SurfacePlacement() }
+    val earlyPlacement = spec?.controlStyle == NativeControlLensStyle.SliderThumb && customSource != null
+    val placement = remember(earlyPlacement) { SurfacePlacement(earlyPlacement) }
     val controlContent = remember { ControlContentFrame() }
     val capturesControl = spec?.controlStyle == NativeControlLensStyle.SegmentedIndicator ||
         spec?.controlStyle == NativeControlLensStyle.TabBarIndicator
     val activeControl = capturesControl && spec.lift > 0f && appearance.liquidGlassEnabled &&
         !appearance.reduceTransparency
     DisposableEffect(controlContent, activeControl) { onDispose { controlContent.close() } }
-    val surface = modifier.onGloballyPositioned {
-        placement.coordinates = it
+    // A small, newly mounted lens can draw before the global-position callback.
+    // Observe its local placement so an opaque first paint cannot be retained.
+    val pose = if (earlyPlacement) Modifier.onPlaced { placement.coordinates = it } else Modifier
+    val surface = modifier.then(pose).onGloballyPositioned {
+        if (!earlyPlacement) placement.coordinates = it
         if (probe != null) probePose.value = AdaptiveSurfacePose(
             it.localToWindow(Offset.Zero), it.localToWindow(Offset(1f, 0f)), it.localToWindow(Offset(0f, 1f)),
         )

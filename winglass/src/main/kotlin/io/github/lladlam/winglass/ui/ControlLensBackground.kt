@@ -73,6 +73,24 @@ private fun Modifier.provideControlLensPaint(shape: Shape, paint: DrawScope.() -
         .modifierLocalProvider(LocalControlLensPaint) { slot }
 }
 
+/** Explicit, already-bound source for controls which mount their lens only while held. */
+internal class DesktopControlLensPlate(val anchor: Modifier, val backdrop: Backdrop)
+
+@Composable
+internal fun rememberDesktopControlLensPlate(
+    backdrop: Backdrop,
+    shape: Shape,
+    paint: DrawScope.() -> Unit,
+): DesktopControlLensPlate {
+    val density = LocalDensity.current
+    val direction = LocalLayoutDirection.current
+    val currentPaint by rememberUpdatedState(paint)
+    return remember(backdrop, shape, density, direction) {
+        val layer = ControlLensPaint(backdrop, backdrop, shape, density, direction) { currentPaint() }
+        DesktopControlLensPlate(Modifier.onGloballyPositioned { layer.coordinates = it }, layer)
+    }
+}
+
 internal class DesktopControlLensSource {
     private var paint by mutableStateOf<ControlLensPaint?>(null)
     val modifier = Modifier.modifierLocalConsumer { paint = LocalControlLensPaint.current.paint }
