@@ -126,7 +126,10 @@ internal fun GlasmioLiquidGlassDemo(diffusion: Float, onDiffusion: (Float) -> Un
                     verticalAlignment = Alignment.CenterVertically) {
                     GlasmioButton({ onDiffusion(0f) }, enabled = enabled, size = GlasmioButtonSize.Small) { Text("Clear") }
                     GlasmioSlider(normalizeGlassDiffusion(diffusion), { onDiffusion(snapLiquidDiffusion(it)) },
-                        Modifier.weight(1f).testTag("liquid-glass-diffusion-slider"), enabled = enabled)
+                        Modifier.weight(1f).testTag("liquid-glass-diffusion-slider").semantics {
+                            contentDescription = "Material diffusion"
+                            stateDescription = if (enabled) liquidDiffusionLabel(diffusion) else "Reduce Transparency is on"
+                        }, enabled = enabled)
                     GlasmioButton({ onDiffusion(1f) }, enabled = enabled, size = GlasmioButtonSize.Small) { Text("Tinted") }
                 }
                 Text(if (enabled) liquidDiffusionLabel(diffusion) else "Unavailable with Reduce Transparency",

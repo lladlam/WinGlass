@@ -108,6 +108,9 @@ import io.github.lladlam.winglass.glass.NavigationGlassMaterial
 import io.github.lladlam.winglass.icons.SfIcon
 import io.github.lladlam.winglass.icons.SfSymbol
 import io.github.lladlam.winglass.preference.GlasmioSwitchPreference
+import io.github.lladlam.winglass.preference.GlasmioPreferenceGroupTitle
+import io.github.lladlam.winglass.core.DefaultGlassDiffusion
+import io.github.lladlam.winglass.core.normalizeGlassDiffusion
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.rememberDecoratedNavEntries
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
@@ -130,7 +133,11 @@ import io.github.lladlam.winglass.scaffold.rememberGlasmioHeaderScrollEdgeState
 import io.github.lladlam.winglass.scaffold.rememberGlasmioNavigationScrollState
 import io.github.lladlam.winglass.scaffold.rememberGlasmioSearchTransition
 import io.github.lladlam.winglass.ui.*
+import java.util.prefs.BackingStoreException
 import java.util.prefs.Preferences
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 private data class PortCatalogEntry(val route: String, val icon: String, val subtitle: String, val title: String = route)
 private val portCatalogEntries = listOf(
@@ -149,7 +156,7 @@ private val portCatalogEntries = listOf(
 private data class PortDemoPrefs(
     val dark: Boolean = false,
     val reduced: Boolean = false,
-    val diffusion: Float = .5f,
+    val diffusion: Float = DefaultGlassDiffusion,
     val hdr: Boolean = false,
     val rtl: Boolean = false,
     val fps: Boolean = false,
@@ -158,13 +165,13 @@ private data class PortDemoPrefs(
 )
 
 private fun Preferences.loadPortPrefs() = PortDemoPrefs(
-    getBoolean("dark", false), getBoolean("reduced", false), getFloat("diffusion", .5f).coerceIn(0f, 1f),
+    getBoolean("dark", false), getBoolean("reduced", false), normalizeGlassDiffusion(getFloat("diffusion", DefaultGlassDiffusion)),
     getBoolean("hdr", false), getBoolean("rtl", false), getBoolean("fps", false),
     getBoolean("separateNavigationItem", true), getBoolean("alwaysExpandNavigationBar", false),
 )
 
 private fun Preferences.savePortPrefs(p: PortDemoPrefs) {
-    putBoolean("dark", p.dark); putBoolean("reduced", p.reduced); putFloat("diffusion", p.diffusion)
+    putBoolean("dark", p.dark); putBoolean("reduced", p.reduced); putFloat("diffusion", normalizeGlassDiffusion(p.diffusion))
     putBoolean("hdr", p.hdr); putBoolean("rtl", p.rtl); putBoolean("fps", p.fps)
     putBoolean("separateNavigationItem", p.separateNavigationItem)
     putBoolean("alwaysExpandNavigationBar", p.alwaysExpandNavigationBar)
@@ -180,6 +187,18 @@ private data class CatalogSearchAnchor(val window: IntSize, val bounds: Rect) {
     val stored = remember { Preferences.userRoot().node("io/github/lladlam/winglass/pinned-glasmio-demo") }
     var prefs by remember { mutableStateOf(stored.loadPortPrefs()) }
     fun update(next: PortDemoPrefs) { prefs = next; stored.savePortPrefs(next) }
+    // Persist after a quiet interval off the composition thread. Don't wait for
+    // the JVM's periodic Preferences sync, or flush the disk on every drag tick.
+    LaunchedEffect(stored, prefs) {
+        delay(240)
+        withContext(Dispatchers.IO) {
+            try {
+                stored.flush()
+            } catch (_: BackingStoreException) {
+                System.err.println("WinGlass could not flush demo preferences.")
+            }
+        }
+    }
     val navigation = remember { PortCatalogNavigation() }
     val scrollRegistry = remember { PortScrollRegistry() }
     val headerRegistry = remember { PortHeaderActionRegistry<PortCatalogDestination>() }
@@ -615,7 +634,7 @@ private fun portSceneTitle(
         when (active) {
             "Home" -> PortHome(open)
             "Search" -> PortPage("Search", back) { PortSearch(open) }
-            "Settings" -> PortPage("Settings") { PortSettings(prefs, update, open) }
+            "Settings" -> PortSettings(prefs, update, open)
             "About" -> PortPage("About") { PortAbout() }
             "Materials" -> PortBoundedPage("Materials", back) {
                 GlasmioMaterialsDemo()
@@ -825,31 +844,64 @@ private fun portSceneTitle(
     }
 }
 
+// Desktop adaptation of the pinned DemoSettings grouped catalogue.
 @Composable private fun PortSettings(p: PortDemoPrefs, update: (PortDemoPrefs) -> Unit, open: (String) -> Unit) {
-    Text("Appearance", style = IosTypography.headline)
-    GlasmioGroupedList {
-        GlasmioSwitchPreference(title = { Text("Dark Appearance") }, checked = p.dark,
-            showTopSeparator = false, onCheckedChange = { update(p.copy(dark = it)) })
-        GlasmioListRow("Liquid Glass", detail = "${(p.diffusion * 100).toInt()}%", onClick = { open("Liquid Glass") })
-        GlasmioSwitchPreference(title = { Text("Reduce Transparency") }, checked = p.reduced,
-            onCheckedChange = { update(p.copy(reduced = it)) })
-        GlasmioSwitchPreference(title = { Text("HDR Effects") }, checked = p.hdr,
-            onCheckedChange = { update(p.copy(hdr = it)) }, isEnabled = !p.reduced)
+    val list = rememberLazyListState()
+    GlasmioPinnedListPage("Settings", modifier = Modifier.portObservedScroll(list), listState = list,
+        verticalArrangement = Arrangement.spacedBy(IosCardGroupSpacing)) {
+        item(key = "settings-appearance") {
+            PortSettingsGroup("Appearance") {
+                PortSettingsSwitch("Dark Appearance", p.dark, { update(p.copy(dark = it)) }, first = true)
+                GlasmioListRow(
+                    "Liquid Glass",
+                    modifier = Modifier.testTag("settings-liquid-glass"),
+                    detail = liquidDiffusionLabel(p.diffusion),
+                    onClick = { open("Liquid Glass") },
+                )
+                PortSettingsSwitch("Reduce Transparency", p.reduced, { update(p.copy(reduced = it)) })
+                // Ordinary Compose windows still present SDR. Preserve the opt-in
+                // precision preference, but don't represent it as monitor HDR.
+                PortSettingsSwitch(
+                    "Extended Precision", p.hdr && !p.reduced, { update(p.copy(hdr = it)) },
+                    modifier = Modifier.testTag("settings-extended-precision"),
+                    description = "16-bit glass buffers. Display output stays SDR.",
+                    enabled = !p.reduced,
+                )
+            }
+        }
+        item(key = "settings-layout") {
+            PortSettingsGroup("Layout") {
+                PortSettingsSwitch("Right to Left", p.rtl, { update(p.copy(rtl = it)) }, first = true)
+                PortSettingsSwitch("Separate Navigation Item", p.separateNavigationItem,
+                    { update(p.copy(separateNavigationItem = it)) })
+                PortSettingsSwitch("Always Expand Navigation Bar", p.alwaysExpandNavigationBar,
+                    { update(p.copy(alwaysExpandNavigationBar = it)) })
+            }
+        }
+        item(key = "settings-diagnostics") {
+            PortSettingsGroup("Diagnostics") {
+                PortSettingsSwitch("Draw Metrics", p.fps, { update(p.copy(fps = it)) },
+                    modifier = Modifier.testTag("settings-draw-metrics"),
+                    description = "App drawing activity, not display FPS.", first = true)
+            }
+        }
     }
-    Text("Layout", style = IosTypography.headline)
-    GlasmioGroupedList {
-        GlasmioSwitchPreference(title = { Text("Right to Left") }, checked = p.rtl,
-            onCheckedChange = { update(p.copy(rtl = it)) }, showTopSeparator = false)
-        GlasmioSwitchPreference(title = { Text("Separate Navigation Item") }, checked = p.separateNavigationItem,
-            onCheckedChange = { update(p.copy(separateNavigationItem = it)) })
-        GlasmioSwitchPreference(title = { Text("Always Expand Navigation Bar") }, checked = p.alwaysExpandNavigationBar,
-            onCheckedChange = { update(p.copy(alwaysExpandNavigationBar = it)) })
+}
+
+@Composable private fun PortSettingsGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Column {
+        GlasmioPreferenceGroupTitle(title)
+        GlasmioGroupedList(content = content)
     }
-    Text("Diagnostics", style = IosTypography.headline)
-    GlasmioGroupedList {
-        GlasmioSwitchPreference(title = { Text("Draw Metrics") }, checked = p.fps,
-            onCheckedChange = { update(p.copy(fps = it)) }, showTopSeparator = false)
-    }
+}
+
+@Composable private fun PortSettingsSwitch(
+    label: String, checked: Boolean, change: (Boolean) -> Unit, modifier: Modifier = Modifier,
+    description: String? = null, first: Boolean = false, enabled: Boolean = true,
+) {
+    GlasmioSwitchPreference(modifier = modifier, title = { Text(label) }, description = description,
+        checked = checked, onCheckedChange = change, isEnabled = enabled,
+        showTopSeparator = !first, switchContentDescription = label)
 }
 
 // Adapted from Glasmio c0c1950, copyright 2026 NEORUAA, Apache-2.0.
