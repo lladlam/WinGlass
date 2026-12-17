@@ -57,6 +57,8 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -83,6 +85,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 import io.github.lladlam.winglass.DesktopMenuGeometry
@@ -109,6 +112,42 @@ import io.github.lladlam.winglass.glass.render.Backdrop
 import io.github.lladlam.winglass.icons.SfIcon
 import io.github.lladlam.winglass.scaffold.GlasmioToolbarActionStyle
 
+/** Painter-only contrast floor for a title over unusually bright glass. */
+internal val LocalDesktopToolbarTitleVeil = staticCompositionLocalOf { false }
+
+private fun Modifier.desktopToolbarTitleVeil(textWidth: Int, alignment: TextAlign): Modifier = drawWithCache {
+    val span = textWidth.toFloat().coerceAtMost(size.width)
+    if (span <= 0f || size.height <= 0f) {
+        onDrawBehind {}
+    } else {
+        val ltr = layoutDirection == LayoutDirection.Ltr
+        val atLeft = alignment == TextAlign.Left || (ltr && alignment == TextAlign.Start) ||
+            (!ltr && alignment == TextAlign.End)
+        val atRight = alignment == TextAlign.Right || (ltr && alignment == TextAlign.End) ||
+            (!ltr && alignment == TextAlign.Start)
+        val cx = when {
+            atLeft -> span * .5f
+            atRight -> size.width - span * .5f
+            else -> size.width * .5f
+        }
+        val center = Offset(cx, size.height * .5f)
+        val rx = span * .5f + 112.dp.toPx()
+        val ry = center.y + 24.dp.toPx()
+        val floor = Color(0xE216181D)
+        val halo = Brush.radialGradient(
+            0f to floor, .72f to floor, .9f to floor.copy(alpha = .34f), 1f to Color.Transparent,
+            center = center, radius = ry,
+        )
+        // Don't touch neighboring actions when the title has to scroll in a narrow toolbar.
+        // This draws only an alpha feather behind ink, and never becomes a sampled glass layer.
+        onDrawBehind {
+            clipRect(left = 0f, top = center.y - minOf(ry, 28.dp.toPx()), right = size.width, bottom = center.y + ry) {
+                scale(rx / ry, 1f, pivot = center) { drawCircle(halo, ry, center) }
+            }
+        }
+    }
+}
+
 @Composable
 fun GlasmioToolbarTitle(
     text: String,
@@ -132,7 +171,9 @@ fun GlasmioToolbarTitle(
                 1f - edge to Color.White, 1f to Color.Transparent)
             onDrawWithContent { drawContent(); drawRect(mask, blendMode = BlendMode.DstIn) }
         } else Modifier
-        Box(Modifier.fillMaxWidth().then(fade)) {
+        val veil = if (LocalDesktopToolbarTitleVeil.current) Modifier.desktopToolbarTitleVeil(natural, textAlign)
+            else Modifier
+        Box(Modifier.fillMaxWidth().then(veil).then(fade)) {
             Text(text, Modifier.fillMaxWidth().then(
                 if (overflowing) Modifier.basicMarquee(iterations = Int.MAX_VALUE,
                     repeatDelayMillis = 1800, initialDelayMillis = 650) else Modifier,

@@ -32,6 +32,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -137,12 +138,16 @@ fun GlasmioColorPicker(
         visible = visible,
         title = title,
         topBar = {
-            GlasmioSheetTopToolbar(
-                title = title,
-                navigation = {
-                    GlasmioSheetToolbarButton(onClick = onDismiss) { SfIcon("xmark", "Close") }
-                },
-            )
+            val appearance = LocalGlassAppearance.current
+            val protectTitle = LocalGlassColors.current.isDark && appearance.usesBackdrop && !appearance.reduceTransparency
+            CompositionLocalProvider(LocalDesktopToolbarTitleVeil provides protectTitle) {
+                GlasmioSheetTopToolbar(
+                    title = title,
+                    navigation = {
+                        GlasmioSheetToolbarButton(onClick = onDismiss) { SfIcon("xmark", "Close") }
+                    },
+                )
+            }
         },
     ) {
         Column(

@@ -21,3 +21,15 @@ compose.desktop {
         mainClass = "io.github.lladlam.winglass.sample.MainKt"
     }
 }
+
+// Populate the About screen from the same project version used by the built artifact.
+val aboutVersion = project.version.toString()
+tasks.processResources {
+    inputs.property("winGlassVersion", aboutVersion)
+    filesMatching("winglass-build.properties") {
+        expand("winGlassVersion" to aboutVersion)
+    }
+}
+tasks.test {
+    systemProperty("winglass.expectedVersion", aboutVersion)
+}

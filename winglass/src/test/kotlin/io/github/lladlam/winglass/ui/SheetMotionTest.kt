@@ -628,4 +628,17 @@ class SheetMotionTest {
             return onFrame(frameTime)
         }
     }
+    @Test
+    fun fittedFloatingSheetKeepsTitleBelowItsTopDuringWindowResize() {
+        val narrow = IosSheetLayout.page(520f, 650f, 0f, 0f, 0f, 0f, 0f, 1f, false, false)
+        val wide = IosSheetLayout.page(900f, 650f, 0f, 0f, 0f, 0f, 0f, 1f, false, false)
+        assertEquals(IosSheetPlacement.Bottom, narrow.placement)
+        assertEquals(IosSheetPlacement.Floating, wide.placement)
+        val staleBottomOffset = narrow.anchors(true).large
+        val floatingAnchor = wide.anchors(true).large
+        assertEquals(44f, wide.frame(staleBottomOffset, floatingAnchor, fullHeightDetentAvailable = false).visibleTop)
+        assertEquals(0f, wide.frame(staleBottomOffset, floatingAnchor, fullHeightDetentAvailable = true).visibleTop)
+        assertEquals(300f, wide.frame(300f, floatingAnchor, fullHeightDetentAvailable = false).visibleTop)
+    }
+
 }

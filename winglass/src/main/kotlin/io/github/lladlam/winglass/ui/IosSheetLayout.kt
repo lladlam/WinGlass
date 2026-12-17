@@ -86,6 +86,11 @@ internal data class IosSheetLayout(
             lowestDetentTop <= fullTop -> 1f
             else -> ((lowestDetentTop - naturalOffset) / (lowestDetentTop - fullTop)).coerceIn(0f, 1f)
         }
+        // A narrow bottom sheet can still have a below-safe-top offset on the first
+        // frame after a resize into floating placement. A fitted popup has no
+        // full-height detent and must not paint its title under the desktop dock.
+        val displayedOffset = if (placement == IosSheetPlacement.Floating && !fullHeightDetentAvailable)
+            naturalOffset.coerceAtLeast(fullTop) else naturalOffset
         val restingHeight = containerHeight - lowestDetentTop
         val capsular = if (placement != IosSheetPlacement.FullScreen &&
             !fullHeightDetentAvailable && restingHeight <= 100f * density) 1f else 0f
@@ -97,10 +102,10 @@ internal data class IosSheetLayout(
         // fixed while the viewport shrinks, preserving the actual detent for material sizing.
         val bottomLimit = if (settlingToMedium) containerHeight else lowestDetentTop
         val boundsTop = if (placement == IosSheetPlacement.Floating) {
-            naturalOffset.coerceIn(fullTop, bottomLimit)
-        } else min(naturalOffset, bottomLimit)
+            displayedOffset.coerceIn(fullTop, bottomLimit)
+        } else min(displayedOffset, bottomLimit)
         val naturalHeight = containerHeight - boundsTop
-        val translation = naturalOffset - boundsTop
+        val translation = displayedOffset - boundsTop
         val visibleHeight = naturalHeight * scale
         return IosSheetFrame(
             naturalHeight = naturalHeight,

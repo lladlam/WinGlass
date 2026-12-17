@@ -863,7 +863,8 @@ private fun portSceneTitle(
 @Composable private fun PortAbout() {
     val uri = LocalUriHandler.current
     GlasmioGroupedList {
-        GlasmioListRow("Glasmio", detail = "0.1.6 · WinGlass desktop port", showTopSeparator = false)
+        GlasmioListRow("WinGlass", detail = CatalogBuildInfo.version ?: "Unavailable", showTopSeparator = false)
+        GlasmioListRow("Glasmio reference", subtitle = GlasmioReferenceRevision, detail = GlasmioReferenceVersion)
         GlasmioListRow("Apache License 2.0", onClick = { uri.openUri("https://www.apache.org/licenses/LICENSE-2.0") })
         GlasmioListRow("GitHub", onClick = { uri.openUri("https://github.com/NEORUAA/Glasmio") })
     }
