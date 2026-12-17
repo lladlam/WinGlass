@@ -14,7 +14,9 @@ class ToolbarMenuSourceTest {
         val right = member("right", 53)
         val detached = member("detached", 200)
         val runs = listOf(listOf(left, right), listOf(detached))
-        val expected = ToolbarMenuSource(setOf("left", "right"), Rect(5f, 0f, 93f, 40f))
+        val bounds = Rect(5f, 0f, 93f, 40f)
+        val expected = ToolbarMenuSource(setOf("left", "right"), bounds,
+            listOf(left.bounds.translate(-bounds.center), right.bounds.translate(-bounds.center)))
         assertEquals(expected, toolbarMenuSource(runs, left.bounds))
         assertEquals(expected, toolbarMenuSource(runs, right.bounds))
         assertNull(toolbarMenuSource(runs, detached.bounds))

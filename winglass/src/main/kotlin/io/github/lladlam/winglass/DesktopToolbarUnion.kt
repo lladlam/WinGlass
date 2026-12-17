@@ -24,6 +24,7 @@ internal class DesktopToolbarGroup(
     val backdrop: Backdrop,
     val bottomLens: io.github.lladlam.winglass.glass.DesktopBottomLensSources? = null,
     private val bottomPressReachDp: () -> Float = { 0f },
+    private val menuSmoothnessDp: () -> Float = { 36f },
 ) {
     private data class Member(
         val coords: LayoutCoordinates, val livePress: () -> Float, val active: () -> Boolean,
@@ -39,12 +40,13 @@ internal class DesktopToolbarGroup(
         if (menuTransfer === transfer) menuTransfer = null
     }
     // Follow the same connected runs as the material painter, not everything in the Row.
-    fun menuSource(source: Rect, gap: Float): ToolbarMenuSource? {
+    fun menuSource(source: Rect, gap: Float, density: Float): ToolbarMenuSource? {
         val root = host?.takeIf { it.isAttached } ?: return null
         val origin = root.localToWindow(Offset.Zero)
         if (!origin.isValid()) return null
         return toolbarMenuSource(keyedGroups(gap), source.translate(-origin))?.let {
-            it.copy(bounds = it.bounds.translate(origin))
+            it.copy(bounds = it.bounds.translate(origin),
+                smoothness = menuSmoothnessDp() * density)
         }
     }
     fun keyedGroups(gap: Float) = desktopToolbarKeyedRuns(keyedGeometry(), gap)
@@ -124,7 +126,12 @@ internal class DesktopToolbarGroup(
 }
 
 internal data class ToolbarMenuMember(val key: Any, val bounds: Rect)
-internal data class ToolbarMenuSource(val keys: Set<Any>, val bounds: Rect)
+internal data class ToolbarMenuSource(
+    val keys: Set<Any>, val bounds: Rect, val capsules: List<Rect>, val smoothness: Float = 0f,
+) {
+    // [capsules] is in group-local window-pixel axes, relative to the group center.
+    fun outline() = ToolbarMenuOutline(capsules, bounds.size, smoothness)
+}
 internal data class ToolbarMenuTransfer(val keys: Set<Any>, val portal: DesktopMenuAnchorPortal) {
     val replacesLive: Boolean get() = portal.paintsInOverlay() && portal.hasAll(keys)
 }
@@ -138,10 +145,11 @@ internal fun toolbarMenuSource(runs: List<List<ToolbarMenuMember>>, source: Rect
         if (overlap.isEmpty) null else member.key to overlap.width * overlap.height
     }.maxByOrNull { it.second }?.first ?: return null
     val run = runs.first { group -> group.any { it.key == winner } }.takeIf { it.size > 1 } ?: return null
-    return ToolbarMenuSource(run.map { it.key }.toSet(), Rect(
+    val bounds = Rect(
         run.minOf { it.bounds.left }, run.minOf { it.bounds.top },
         run.maxOf { it.bounds.right }, run.maxOf { it.bounds.bottom },
-    ))
+    )
+    return ToolbarMenuSource(run.map { it.key }.toSet(), bounds, run.map { it.bounds.translate(-bounds.center) })
 }
 
 internal fun desktopToolbarRuns(bounds: List<Rect>, gap: Float): List<List<Rect>> =
@@ -210,26 +218,8 @@ internal fun RuntimeShaderBuilder.bindToolbarUnion(union: DesktopToolbarUnion) {
     }
 }
 
-internal val DesktopToolbarUnionShader = DesktopMenuField.substringBefore("uniform float4 incoming;") + """
-uniform float4 toolbarElements[16];
-uniform float2 toolbarMix;
-float3 glassBoundaryField(float2 p) {
-    float3 a = float3(100000.0, 0.0, -1.0);
-    for (int i = 0; i < 16; ++i) {
-        if (float(i) >= toolbarMix.x) break;
-        float4 capsule = toolbarElements[i];
-        float r = min(capsule.z, capsule.w);
-        float3 b = nativeGlassRoundedField(p - capsule.xy, capsule.zw, float2(r), 0.0);
-        if (i == 0) a = b;
-        else {
-            float k = toolbarMix.y * clamp(.5 - .5 * dot(a.yz, b.yz), 0.0, 1.0);
-            float h = k <= .000001 ? (a.x < b.x ? 1.0 : 0.0)
-                : clamp(.5 + .5 * (b.x - a.x) / k, 0.0, 1.0);
-            a = float3(mix(b.x, a.x, h) - k * h * (1.0 - h), mix(b.yz, a.yz, h));
-        }
-    }
-    return a;
-}
+internal val DesktopToolbarUnionShader = NativeGlassSdfFunctions + NativeToolbarContactField + """
+float3 glassBoundaryField(float2 p) { return toolbarContactField(p); }
 """
 
 // Same contour before and after projection. Convert its signed distance back to

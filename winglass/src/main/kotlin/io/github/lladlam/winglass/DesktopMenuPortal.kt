@@ -33,6 +33,15 @@ internal fun RuntimeShaderBuilder.bindMenuGeometry(menu: DesktopMenuGeometry) {
     uniform("incomingRadii", menu.frame.radiusX, menu.frame.radiusY)
     uniform("outgoingRadii", menu.frame.sourceRadiusX, menu.frame.sourceRadiusY)
     uniform("merge", menu.frame.smoothing, if (menu.outgoing != null) 1f else 0f)
+    if (menu.toolbarOutline == null) return
+    val scale = menu.toolbarScale
+    val outline = menu.toolbarOutline
+    if (scale != null && outline != null) {
+        bindToolbarUnion(DesktopToolbarUnion(outline.capsules, outline.smoothness))
+        uniform("outgoingToolbar", 1f / scale.x, 1f / scale.y, menu.toolbarMix)
+    } else {
+        uniform("outgoingToolbar", 0f, 0f, 0f)
+    }
 }
 
 internal fun desktopMenuPortalShader(field: String = DesktopMenuField): String = field + """
@@ -59,6 +68,10 @@ half4 main(float2 local) {
 
 private val analyticMenuPortal by lazy { RuntimeEffect.makeForShader(desktopMenuPortalShader()) }
 private val smoothMenuPortal by lazy { RuntimeEffect.makeForShader(desktopMenuPortalShader(DesktopMenuGaussianFieldShader)) }
+private val groupedMenuPortal by lazy { RuntimeEffect.makeForShader(desktopMenuPortalShader(DesktopGroupedMenuField)) }
+private val groupedSmoothMenuPortal by lazy {
+    RuntimeEffect.makeForShader(desktopMenuPortalShader(DesktopGroupedMenuGaussianFieldShader))
+}
 
 /** Retained allocations, bounded to the menu's own text/icon layer. Never copies the desktop. */
 internal class DesktopMenuPortalBuffers(
@@ -133,7 +146,10 @@ internal class DesktopMenuPortalBuffers(
         )
         filtered.makeImageSnapshot().use { image ->
             image.makeShader(FilterTileMode.DECAL, FilterTileMode.DECAL, SamplingMode.LINEAR).use { texture ->
-                RuntimeShaderBuilder(if (gaussian != null) smoothMenuPortal else analyticMenuPortal).use { builder ->
+                val effect = if (geometry.toolbarOutline != null) {
+                    if (gaussian != null) groupedSmoothMenuPortal else groupedMenuPortal
+                } else if (gaussian != null) smoothMenuPortal else analyticMenuPortal
+                RuntimeShaderBuilder(effect).use { builder ->
                     builder.bindMenuGeometry(geometry)
                     gaussian?.bind(builder)
                     builder.child("menuContent", texture)

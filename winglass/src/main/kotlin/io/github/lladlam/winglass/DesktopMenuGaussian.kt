@@ -20,7 +20,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
 
-internal val DesktopMenuGaussianFieldShader = DesktopMenuField.replace(
+private fun desktopMenuGaussianSource(analytic: String) = analytic.replace(
     "float3 glassBoundaryField", "float3 glassAnalyticBoundaryField",
 ) + """
 uniform shader menuGaussian;
@@ -36,6 +36,9 @@ float3 glassBoundaryField(float2 point) {
 }
 """
 
+internal val DesktopMenuGaussianFieldShader = desktopMenuGaussianSource(DesktopMenuField)
+internal val DesktopGroupedMenuGaussianFieldShader = desktopMenuGaussianSource(DesktopGroupedMenuField)
+
 /** Scoped to one menu; retain one packed texture for an unchanged geometry, not for every paint. */
 internal class DesktopMenuGaussianCache : AutoCloseable {
     private val field = DesktopMenuGaussianField()
@@ -46,7 +49,8 @@ internal class DesktopMenuGaussianCache : AutoCloseable {
     fun update(menu: DesktopMenuGeometry): DesktopMenuGaussianCache? {
         val f = menu.frame
         val grid = field.update(DesktopMenuContour(menu.incoming, Offset(f.radiusX, f.radiusY),
-            menu.outgoing, Offset(f.sourceRadiusX, f.sourceRadiusY), f.smoothing))
+            menu.outgoing, Offset(f.sourceRadiusX, f.sourceRadiusY), f.smoothing,
+            menu.toolbarOutline.takeIf { menu.toolbarScale != null }, menu.toolbarScale, menu.toolbarMix))
         if (grid == null) {
             close()
             return null
@@ -84,24 +88,39 @@ internal class DesktopMenuGaussianCache : AutoCloseable {
 }
 
 private data class DesktopMenuContour(val incoming: Rect, val incomingRadii: Offset,
-    val outgoing: Rect?, val outgoingRadii: Offset, val smoothing: Float) {
+    val outgoing: Rect?, val outgoingRadii: Offset, val smoothing: Float,
+    val toolbarOutline: ToolbarMenuOutline?, val toolbarScale: Offset?, val toolbarMix: Float,
+) {
     private val incomingField = RoundedMenuField(incoming, incomingRadii)
     private val outgoingField = outgoing?.let { RoundedMenuField(it, outgoingRadii) }
     private val blendRadius = smoothing.coerceAtLeast(0f)
+    private val toolbarField = if (toolbarOutline != null && toolbarScale != null && outgoing != null)
+        ProjectedToolbarField(toolbarOutline, outgoing.center, toolbarScale) else null
 
     fun rawSample(x: Float, y: Float, output: FloatArray, index: Int) {
         val a = incomingField.distance(x, y)
         val source = outgoingField
-        val b = source?.distance(x, y) ?: Float.POSITIVE_INFINITY
+        val toolbar = toolbarField
+        var b = source?.distance(x, y) ?: Float.POSITIVE_INFINITY
+        var toolbarNormal = Offset.Zero
+        if (toolbar != null) {
+            toolbar.sample(x, y)
+            b += (toolbar.distance - b) * toolbarMix
+            toolbarNormal = toolbar.normal
+        }
+        fun sourceGradient(): Offset {
+            val n = source?.gradient(x, y) ?: Offset.Zero
+            return if (toolbar == null) n else n + (toolbarNormal - n) * toolbarMix
+        }
         if (source == null || abs(a - b) >= blendRadius) {
-            val normal = if (source == null || a <= b) incomingField.gradient(x, y) else source.gradient(x, y)
+            val normal = if (source == null || a <= b) incomingField.gradient(x, y) else sourceGradient()
             output[index] = min(a, b)
             output[index + 1] = normal.x
             output[index + 2] = normal.y
             return
         }
         val normalA = incomingField.gradient(x, y)
-        val normalB = source.gradient(x, y)
+        val normalB = sourceGradient()
         val alignment = normalA.x * normalB.x + normalA.y * normalB.y
         val radius = blendRadius * (0.5f - 0.5f * alignment).coerceIn(0f, 1f)
         val weight = if (radius <= 0.000001f) {
@@ -121,9 +140,49 @@ private data class DesktopMenuContour(val incoming: Rect, val incomingRadii: Off
         // The generalized corner field scales by its smaller radius. Account for that
         // anisotropy when bounding CASDF's maximum polynomial union expansion.
         val aspect = max(incomingField.cornerAspect, outgoingField?.cornerAspect ?: 1f)
-        return base.inflate(if (source == null) 0.001f else blendRadius * 0.25f * aspect + 0.001f)
+        val toolbarMargin = if (toolbarScale != null && toolbarOutline != null)
+            max(toolbarScale.x, toolbarScale.y) * toolbarOutline.smoothness * .25f else 0f
+        return base.inflate(if (source == null) .001f else blendRadius * .25f * aspect + toolbarMargin + .001f)
     }
 
+}
+
+/** CPU oracle of toolbarContactField for the existing Gaussian contour, in projected pixel axes. */
+private class ProjectedToolbarField(outline: ToolbarMenuOutline, private val center: Offset, scale: Offset) {
+    private val fields = outline.capsules.map {
+        val r = min(it.width, it.height) / 2f
+        RoundedMenuField(it, Offset(r, r), 0f)
+    }
+    private val smoothing = outline.smoothness
+    private val ix = 1f / scale.x
+    private val iy = 1f / scale.y
+    var distance = 0f
+        private set
+    var normal = Offset.Zero
+        private set
+
+    fun sample(x: Float, y: Float) {
+        val px = (x - center.x) * ix
+        val py = (y - center.y) * iy
+        var d = fields[0].distance(px, py)
+        var n = fields[0].gradient(px, py)
+        for (i in 1 until fields.size) {
+            val s = fields[i].distance(px, py)
+            val other = fields[i].gradient(px, py)
+            val k = smoothing * (.5f - .5f * (n.x * other.x + n.y * other.y)).coerceIn(0f, 1f)
+            if (k <= .000001f) {
+                if (s <= d) { d = s; n = other }
+            } else {
+                val h = (.5f + .5f * (s - d) / k).coerceIn(0f, 1f)
+                d = s + (d - s) * h - k * h * (1f - h)
+                n = other + (n - other) * h
+            }
+        }
+        val transformed = Offset(n.x * ix, n.y * iy)
+        val m = max(transformed.getDistance(), .0001f)
+        distance = d / m
+        normal = transformed / m
+    }
 }
 
 /**

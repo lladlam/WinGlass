@@ -27,6 +27,13 @@ private val smoothMenuGlassEffects = Array(DesktopGlassMaxLevels + 1) { count ->
     lazy { RuntimeEffect.makeForShader(desktopOpticalShader(count, menu = true, smoothed = true)) }
 }
 
+private val groupedMenuGlassEffects = Array(DesktopGlassMaxLevels + 1) { count ->
+    lazy { RuntimeEffect.makeForShader(desktopOpticalShader(count, menu = true, groupedMenu = true)) }
+}
+private val groupedSmoothMenuGlassEffects = Array(DesktopGlassMaxLevels + 1) { count ->
+    lazy { RuntimeEffect.makeForShader(desktopOpticalShader(count, menu = true, smoothed = true, groupedMenu = true)) }
+}
+
 private val controlContentGlassEffects = Array(DesktopGlassMaxLevels + 1) { count ->
     lazy { RuntimeEffect.makeForShader(desktopOpticalShader(count, controlContent = true)) }
 }
@@ -48,10 +55,12 @@ private val affineToolbarGlassEffects = Array(2) { pressed ->
 
 internal fun desktopOpticalShader(levels: Int, menu: Boolean = false, smoothed: Boolean = false,
     controlContent: Boolean = false, toolbar: Boolean = false, toolbarPress: Boolean = false,
-    toolbarAffine: Boolean = false): String =
+    toolbarAffine: Boolean = false, groupedMenu: Boolean = false): String =
     GlassUniforms + (when {
         toolbarAffine -> DesktopToolbarAffineShader
         toolbar -> DesktopToolbarUnionShader
+        menu && groupedMenu && smoothed -> DesktopGroupedMenuGaussianFieldShader
+        menu && groupedMenu -> DesktopGroupedMenuField
         menu && smoothed -> DesktopMenuGaussianFieldShader
         menu -> DesktopMenuField
         else -> DesktopNativeContour
@@ -111,6 +120,8 @@ internal fun DrawScope.drawGlass(
         toolbar?.affine != null -> affineToolbarGlassEffects[if (toolbar.press != null) 1 else 0][levels.size].value
         toolbar?.press != null -> toolbarPressGlassEffects[levels.size].value
         toolbar != null -> toolbarGlassEffects[levels.size].value
+        menu?.toolbarOutline != null && menuGaussian != null -> groupedSmoothMenuGlassEffects[levels.size].value
+        menu?.toolbarOutline != null -> groupedMenuGlassEffects[levels.size].value
         menu != null && menuGaussian != null -> smoothMenuGlassEffects[levels.size].value
         menu != null -> menuGlassEffects[levels.size].value
         controlContent != null -> controlContentGlassEffects[levels.size].value

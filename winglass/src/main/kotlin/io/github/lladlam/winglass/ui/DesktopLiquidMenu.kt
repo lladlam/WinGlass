@@ -37,6 +37,7 @@ import io.github.lladlam.winglass.DesktopMenuPortalBuffers
 import io.github.lladlam.winglass.DesktopMenuAnchorPortal
 import io.github.lladlam.winglass.DesktopMenuGaussianCache
 import io.github.lladlam.winglass.DesktopMenuGeometry
+import io.github.lladlam.winglass.ToolbarMenuOutline
 import io.github.lladlam.winglass.DesktopOptics
 import io.github.lladlam.winglass.core.LocalGlassColors
 import io.github.lladlam.winglass.drawGlass
@@ -75,6 +76,7 @@ internal fun DesktopLiquidMenu(
     mounted: MutableState<Boolean>,
     anchorPortal: DesktopMenuAnchorPortal? = null,
     morphSource: Rect = anchor,
+    toolbarOutline: ToolbarMenuOutline? = null,
     drag: DesktopMenuDragSession? = LocalDesktopMenuDrag.current,
     rear: MenuStackVisual? = null,
     renderOptics: Boolean = true,
@@ -148,7 +150,7 @@ internal fun DesktopLiquidMenu(
                 .drawWithContent {
                     if (mounted.value) {
                         val m = elasticFrame()
-                        val g = DesktopMenuGeometry(m, placement.origin)
+                        val g = DesktopMenuGeometry(m, placement.origin, toolbarOutline)
                         drawDesktopMenuFace(g, placement.coordinates, frame.takeIf { renderOptics },
                             dark, diffusion, fallback, gaussian)
                         anchorPortal?.draw(this, motion.sourceBounds, m, placement.origin)
@@ -181,7 +183,7 @@ internal fun DesktopLiquidMenu(
                                 // without an offscreen portal replay of the previous frame.
                                 drawContent()
                             } else {
-                                val g = DesktopMenuGeometry(m, placement.origin)
+                                val g = DesktopMenuGeometry(m, placement.origin, toolbarOutline)
                                 val transform = desktopMenuContentTransform(body, m.bounds, m.contentZoom)
                                 portal.draw(this, g, transform.copy(topLeft = transform.topLeft - placement.origin),
                                     alpha, gaussian = gaussian.update(g))

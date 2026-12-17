@@ -78,6 +78,9 @@ internal fun <T> bottomContactMemberRuns(items: List<T>, reach: Float, rect: (T)
 
 const val ToolbarDetachProgress = .8f
 
+private fun toolbarContactSmoothnessDp(separation: Float): Float =
+    36f * (1f - ((separation.takeIf(Float::isFinite) ?: 0f) / ToolbarDetachProgress).coerceIn(0f, 1f))
+
 @Composable
 internal fun DesktopToolbarContactHost(
     modifier: Modifier,
@@ -98,11 +101,13 @@ internal fun DesktopToolbarContactHost(
         if (bottom && participating && appearance.usesRefraction) bottomContactSmoothness(6f, separation()) else 0f
     }
     val resolvedLensScale = rememberUpdatedState(lensSourceScale)
+    val resolvedSeparation = rememberUpdatedState(separation)
     val group = remember(backdrop, layer) {
         DesktopToolbarGroup(backdrop, layer?.let { DesktopBottomLensSources(backdrop, it) { lift ->
             resolvedLensScale.value?.invoke(lift)
         } },
-            bottomPressReachDp = { reach.value() })
+            bottomPressReachDp = { reach.value() },
+            menuSmoothnessDp = { toolbarContactSmoothnessDp(resolvedSeparation.value()) })
     }
     DisposableEffect(group) { onDispose { group.clear() } }
     val pulse = remember { DesktopToolbarPulse() }.takeIf { participating && !bottom }
@@ -120,7 +125,7 @@ internal fun DesktopToolbarContactHost(
                 val smoothing = when {
                     !appearance.usesRefraction -> 0f
                     bottom -> bottomContactSmoothness(6.dp.toPx(), t)
-                    else -> 36.dp.toPx() * (1f - (t / ToolbarDetachProgress).coerceIn(0f, 1f))
+                    else -> toolbarContactSmoothnessDp(t) * density
                 }
                 val bottomRuns = if (bottom) group.bottomRuns(smoothing) else emptyList()
                 val topRuns = if (bottom) emptyList() else group.keyedGroups(8.dp.toPx())

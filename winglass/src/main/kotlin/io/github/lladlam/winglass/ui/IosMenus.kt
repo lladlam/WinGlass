@@ -158,7 +158,7 @@ fun GlasmioMenu(
     val toolbar = LocalFusedToolbarMenuGroup.current?.takeIf { liquid && stack == null && originalHost != null && it.backdrop === sceneBackdrop }
     val density = androidx.compose.ui.platform.LocalDensity.current
     val groupedSource = if (expanded || morphing.value) source?.let {
-        toolbar?.menuSource(it, with(density) { 8.dp.toPx() })
+        toolbar?.menuSource(it, with(density) { 8.dp.toPx() }, density.density)
     } else null
     val traceGroupedForeground = remember { java.lang.Boolean.getBoolean("winglass.qa.traceGroupForeground") }
     val groupPortal = remember(toolbar, groupedSource?.keys) {
@@ -194,6 +194,7 @@ fun GlasmioMenu(
                     maxWidth = cascadeMetrics?.width ?: 300.dp, padding = if (cascadeMetrics != null) CascadePadding else 6.dp,
                     pane = paneTitle, anchorPortal = (groupPortal ?: activeExternalPortal ?: anchorPortal).takeIf { refracting && stack == null },
                     morphSource = groupedSource?.bounds ?: source,
+                    toolbarOutline = groupedSource?.outline(),
                     drag = drag, rear = stack, renderOptics = refracting,
                 ) {
                     CompositionLocalProvider(

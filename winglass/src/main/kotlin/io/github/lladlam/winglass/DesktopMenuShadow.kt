@@ -8,7 +8,7 @@ import org.jetbrains.skia.Rect
 import org.jetbrains.skia.RuntimeEffect
 import org.jetbrains.skia.RuntimeShaderBuilder
 
-internal val desktopMenuShadowShader = DesktopMenuField + """
+private const val MenuShadowBody = """
 uniform float4 shadowSpec; // vertical offset, inverse radius, mask alpha, reserved
 
 float gaussianTail(float value) {
@@ -34,13 +34,15 @@ half4 main(float2 point) {
 }
 """
 
+internal val desktopMenuShadowShader = DesktopMenuField + MenuShadowBody
 private val menuExteriorMask by lazy { RuntimeEffect.makeForShader(desktopMenuShadowShader) }
+private val groupedMenuExteriorMask by lazy { RuntimeEffect.makeForShader(DesktopGroupedMenuField + MenuShadowBody) }
 
 internal fun DrawScope.drawDesktopMenuShadow(menu: DesktopMenuGeometry, alpha: Float = 1f) {
     if (alpha <= 0f) return
     // RegularMedium uses the calibrated 24pt / 0.60 shadow profile; render alpha is 0.3 times profile.
     val bounds = menu.paintBounds.inflate(57f * density)
-    RuntimeShaderBuilder(menuExteriorMask).use { builder ->
+    RuntimeShaderBuilder(if (menu.toolbarOutline != null) groupedMenuExteriorMask else menuExteriorMask).use { builder ->
         builder.bindMenuGeometry(menu)
         builder.uniform("shadowSpec", 8f * density, 1f / (24f * density), .18f * alpha.coerceAtMost(1f), 0f)
         builder.makeShader().use { shader ->

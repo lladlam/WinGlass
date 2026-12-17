@@ -3,11 +3,23 @@ package io.github.lladlam.winglass
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import io.github.lladlam.winglass.glass.LiquidMenuMorphFrame
 
-internal data class DesktopMenuGeometry(val frame: LiquidMenuMorphFrame, val origin: Offset) {
+internal data class ToolbarMenuOutline(val capsules: List<Rect>, val size: Size, val smoothness: Float)
+
+internal data class DesktopMenuGeometry(
+    val frame: LiquidMenuMorphFrame, val origin: Offset, val toolbarOutline: ToolbarMenuOutline? = null,
+) {
     val incoming = frame.bounds.translate(-origin)
     val outgoing = frame.sourceLobe?.translate(-origin)
+    val toolbarMix = if (toolbarOutline == null || outgoing?.isEmpty != false) 0f
+        else frame.sourceOpacity.coerceIn(0f, 1f)
+    val toolbarScale = if (toolbarMix > 0f && outgoing != null && toolbarOutline != null)
+        Offset(outgoing.width / toolbarOutline.size.width, outgoing.height / toolbarOutline.size.height)
+            .takeIf { it.isValid() && it.x >= .001f && it.y >= .001f } else null
+    val toolbarInflation: Float get() = if (toolbarScale == null || toolbarOutline == null) 0f
+        else maxOf(toolbarScale.x, toolbarScale.y) * toolbarOutline.smoothness * .25f
     val paintBounds: Rect get() {
         val second = outgoing ?: incoming
         fun aspect(x: Float, y: Float) = maxOf(x, y, .01f) / minOf(x, y).coerceAtLeast(.01f)
@@ -17,7 +29,7 @@ internal data class DesktopMenuGeometry(val frame: LiquidMenuMorphFrame, val ori
         }
         return Rect(minOf(incoming.left, second.left), minOf(incoming.top, second.top),
             maxOf(incoming.right, second.right), maxOf(incoming.bottom, second.bottom))
-            .inflate(expansion + 3f)
+            .inflate(expansion + toolbarInflation + 3f)
     }
 }
 
@@ -83,17 +95,58 @@ float3 nativeGlassRoundedField(float2 point, float2 halfExtent, float2 radii, fl
 """
 
 
-internal const val DesktopMenuField = NativeGlassSdfFunctions + """
+// Shared by stationary toolbar and menu source: use the same contact field and gradient.
+internal const val NativeToolbarContactField = """
+uniform float4 toolbarElements[16];
+uniform float2 toolbarMix;
+float3 toolbarContactField(float2 p) {
+    float3 a = float3(100000.0, 0.0, -1.0);
+    for (int i = 0; i < 16; ++i) {
+        if (float(i) >= toolbarMix.x) break;
+        float4 capsule = toolbarElements[i];
+        float r = min(capsule.z, capsule.w);
+        float3 b = nativeGlassRoundedField(p - capsule.xy, capsule.zw, float2(r), 0.0);
+        if (i == 0) a = b;
+        else {
+            float k = toolbarMix.y * clamp(.5 - .5 * dot(a.yz, b.yz), 0.0, 1.0);
+            float h = k <= .000001 ? (a.x < b.x ? 1.0 : 0.0)
+                : clamp(.5 + .5 * (b.x - a.x) / k, 0.0, 1.0);
+            a = float3(mix(b.x, a.x, h) - k * h * (1.0 - h), mix(b.yz, a.yz, h));
+        }
+    }
+    return a;
+}
+"""
+
+private const val MenuFieldUniforms = """
 uniform float4 incoming;
 uniform float2 incomingRadii;
 uniform float4 outgoing;
 uniform float2 outgoingRadii;
 uniform float2 merge;
+"""
 
+private const val MenuFieldStart = """
 float3 glassBoundaryField(float2 point) {
     float3 a = nativeGlassRoundedField(point - incoming.xy, incoming.zw, incomingRadii, .5);
     if (merge.y < .5) return a;
     float3 b = nativeGlassRoundedField(point - outgoing.xy, outgoing.zw, outgoingRadii, .5);
+"""
+
+private const val MenuFieldGroupedUniforms = """
+uniform float3 outgoingToolbar; // inverse scale XY, contour weight
+"""
+
+private const val MenuFieldGroupedSource = """
+    if (outgoingToolbar.z > .000001) {
+        float3 raw = toolbarContactField((point - outgoing.xy) * outgoingToolbar.xy);
+        float2 transformed = raw.yz * outgoingToolbar.xy;
+        float m = max(length(transformed), .0001);
+        b = mix(b, float3(raw.x / m, transformed / m), outgoingToolbar.z);
+    }
+"""
+
+private const val MenuFieldEnd = """
     // The field only widens between opposing normals. Do not renormalize the interpolated gradient.
     float k = merge.x * clamp(.5 - .5 * dot(a.yz, b.yz), 0.0, 1.0);
     if (k <= .000001) return a.x < b.x ? a : b;
@@ -101,3 +154,8 @@ float3 glassBoundaryField(float2 point) {
     return float3(mix(a.x, b.x, h) - k * h * (1.0 - h), mix(a.yz, b.yz, h));
 }
 """
+
+
+internal const val DesktopMenuField = NativeGlassSdfFunctions + MenuFieldUniforms + MenuFieldStart + MenuFieldEnd
+internal const val DesktopGroupedMenuField = NativeGlassSdfFunctions + NativeToolbarContactField +
+    MenuFieldUniforms + MenuFieldGroupedUniforms + MenuFieldStart + MenuFieldGroupedSource + MenuFieldEnd
