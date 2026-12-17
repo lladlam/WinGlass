@@ -57,6 +57,8 @@ internal fun selectionGeometry(first: Rect, last: Rect, viewport: Rect): Rect? {
     )
 }
 
+private class DesktopEditingKeys(var dispatch: (KeyEvent) -> Boolean = { false })
+
 internal data class DesktopEditingBinding(
     val modifier: Modifier,
     val onTextLayout: (TextLayoutResult) -> Unit,
@@ -84,14 +86,13 @@ internal fun rememberDesktopEditingChrome(
     var menuRequested by remember { mutableStateOf(false) }
     var dragging by remember { mutableStateOf(false) }
     var lensPosition by remember { mutableStateOf(Offset.Unspecified) }
+    val keyDispatch = remember { DesktopEditingKeys() }
     val editorModifier = Modifier
-        .onFocusChanged { focused = it.hasFocus }
-        .onPreviewKeyEvent {
-            if (it.type == KeyEventType.KeyDown && it.key == Key.Escape && menuRequested) {
-                if (!overflow.back()) menuRequested = false
-                true
-            } else false
+        .onFocusChanged {
+            focused = it.hasFocus
+            if (!focused) { menuRequested = false; overflow.reset() }
         }
+        .onPreviewKeyEvent { keyDispatch.dispatch(it) }
         .pointerInput(Unit) {
             // Observe before Foundation consumes the gesture. It owns hit testing,
             // focus, IME, keyboard shortcuts and selection, including mixed bidi text.
@@ -107,6 +108,7 @@ internal fun rememberDesktopEditingChrome(
                                 down = point.position.takeIf { !event.buttons.isSecondaryPressed }
                                 moved = false
                                 menuRequested = false
+                                overflow.reset()
                             }
                             point.pressed && down != null -> {
                                 val distance = (point.position - down).getDistance()
@@ -175,14 +177,52 @@ internal fun rememberDesktopEditingChrome(
             menuRequested = false
         }))
     }
+    val extras = listOf(GlasmioCascadingMenuItem(labels.selectAll, "square.dashed", onClick = {
+        val latest = currentValue
+        currentChange(latest.copy(selection = TextRange(0, latest.text.length)))
+        overflow.reset()
+    })) + closeExtras(options.extras)
+    SideEffect {
+        keyDispatch.dispatch = editKey@{ event ->
+            if (event.type != KeyEventType.KeyDown) return@editKey false
+            val context = event.key == Key.Menu || (event.key == Key.F10 && event.isShiftPressed)
+            if (context && focused && !dragging && bounds != null) {
+                overflow.openRoot(keyboard = true)
+                overflow.moveKeyboard(overflow.keyboardItems(extras, primary), 1)
+                menuRequested = true
+                return@editKey true
+            }
+            if (event.key == Key.Escape && menuRequested) {
+                if (overflow.keyboard && overflow.path.size <= 1) {
+                    overflow.reset()
+                    menuRequested = false
+                } else if (!overflow.back()) menuRequested = false
+                else if (overflow.keyboard) overflow.moveKeyboard(overflow.keyboardItems(extras, primary), 1)
+                return@editKey true
+            }
+            if (!shown || !overflow.keyboard || !overflow.active) return@editKey false
+            val items = overflow.keyboardItems(extras, primary)
+            when (event.key) {
+                Key.DirectionUp, Key.DirectionDown ->
+                    overflow.moveKeyboard(items, if (event.key == Key.DirectionUp) -1 else 1)
+                Key.Enter, Key.NumPadEnter -> {
+                    val choice = items.getOrNull(overflow.keyboardIndex)?.takeIf { it.enabled } ?: return@editKey true
+                    if (choice.children.isEmpty()) choice.onClick?.invoke()
+                    else {
+                        val prefix = if (overflow.path.size == 1) primary.size else 0
+                        overflow.openChild(overflow.keyboardIndex - prefix)
+                        overflow.moveKeyboard(overflow.keyboardItems(extras, primary), 1)
+                    }
+                }
+                else -> return@editKey false
+            }
+            true
+        }
+    }
     (bounds ?: retained.bounds)?.let { anchor ->
         DesktopTextSelectionToolbar(
             anchor, primary, { menuRequested = false },
-            additionalItems = listOf(GlasmioCascadingMenuItem(labels.selectAll, "square.dashed", onClick = {
-                val latest = currentValue
-                currentChange(latest.copy(selection = TextRange(0, latest.text.length)))
-                overflow.reset()
-            })) + closeExtras(options.extras),
+            additionalItems = extras,
             labels = labels, backdrop = options.backdrop, expanded = shown, ownsKeyboard = false, overflowState = overflow,
         )
     }

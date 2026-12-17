@@ -62,3 +62,9 @@ python tools/glasmio_inventory.py --glasmio ../Glasmio --format json
 4. **导航、搜索、滚动**：源端 `IosNavigationMotion`、`NavTransitionEasing`、`GlasmioNavHeaderMotion`、`NavigationTabMotion`、`TabSidebarMotion`、`HeaderMotion`、`GlasmioSearchTransition`、`PullToRefreshRebound`。桌面已有其中多份同名文件；标题固定折叠、Search 浮动按钮形变、侧栏变形不是由存在共享 spring 自动证明。逐项记录推入/退回，正反向搜索，标题收拢，下拉取消和刷新结束。
 5. **光学/平台**：Android 系统状态栏、系统返回、刘海、IME、AGSL/HardwareBuffer 和部分跨窗口采样不是可直接移植的调用。Windows 等价物可走 Skia 与窗口能力；是否还原视觉与装置行为，要分别验收。用 [设备验收](OPTICS-DEVICE-ACCEPTANCE.zh-CN.md)、[菜单光学](OPTICS-MENU.zh-CN.md) 和 [HDR](OPTICS-HDR.zh-CN.md) 的证据，不以截图估计 Windows 原生 HDR 处理。
 6. **完成标准**：为每个公开组件/独立变体提供可打开的示例，录入最小可复现操作、输入方式和预期状态序列；为运动提供起态、触发、60/120Hz 采样、中态、终态、取消、反转和减少动画的断言。Android 与 Windows 的 fixture 应固定背景、主题、窗口大小和缩放；不可执行某端时明确标记“未验证”。先比状态机和几何，再比像素；不以截图动画、同名覆盖、测试文件存在或主观观感代替结果。
+
+### 增量复查：文字选区
+
+以同一 Android 源树重扫：197 项声明中 182 项有同名桌面候选，桌面动效线索仍为 73 文件；这仍然不是 182 个已验收组件。旧表中「未见 GlasmioTextSelectionMenu」已过期：当前公开入口在 `ui/SelectionMenus.kt`，拖选宿主在 `ui/DesktopEditingChrome.kt`，目录有 Text Editing 示例。Mouse 拖选后的菜单、放大镜、剪贴板与键盘弹出是分别验收的行为。
+
+独立缺口：桌面在已有文字选区按 Shift+F10，旧版不能进入扩展编辑命令。现在菜单可在选区旁从键盘打开，上下选择，Enter 执行或进入子菜单，Esc 按层返回。键盘焦点仍在原编辑器、菜单关闭后不拦截原来的按键；关闭后不会复用上一次的高亮索引。此交互是桌面等价入口，不是 Android IME、原生 selection menu 或屏幕阅读器的验收。

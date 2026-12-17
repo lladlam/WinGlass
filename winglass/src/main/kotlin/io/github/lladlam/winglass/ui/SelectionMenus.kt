@@ -15,6 +15,9 @@ import androidx.compose.foundation.LocalContextMenuRepresentation
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.DisableSelection
@@ -153,14 +156,59 @@ internal class DesktopEditOverflow {
     var path by mutableStateOf(emptyList<Int>())
         private set
     val active: Boolean get() = path.isNotEmpty()
-    fun openRoot() { path = listOf(-1) }
-    fun openChild(index: Int) { path = path + index }
+    var keyboard by mutableStateOf(false)
+        private set
+    var keyboardIndex by mutableIntStateOf(-1)
+        private set
+
+    fun openRoot(keyboard: Boolean = false) {
+        path = listOf(-1)
+        this.keyboard = keyboard
+        keyboardIndex = -1
+    }
+    fun openChild(index: Int) { path = path + index; keyboardIndex = -1 }
     fun back(): Boolean {
         if (!active) return false
         path = path.dropLast(1)
+        keyboardIndex = -1
+        if (!active) keyboard = false
         return true
     }
-    fun reset() { path = emptyList() }
+    fun reset() { path = emptyList(); keyboard = false; keyboardIndex = -1 }
+
+    fun moveKeyboard(items: List<GlasmioCascadingMenuItem>, offset: Int) {
+        val enabled = items.indices.filter { items[it].enabled }
+        val previous = enabled.indexOf(keyboardIndex)
+        keyboardIndex = if (enabled.isEmpty()) -1
+            else if (previous == -1) if (offset >= 0) enabled.first() else enabled.last()
+            else enabled[(previous + offset).mod(enabled.size)]
+    }
+
+    fun currentRows(root: List<GlasmioCascadingMenuItem>): DesktopEditRows {
+        var rows = root
+        var heading: String? = null
+        for (index in path.drop(1)) {
+            val item = rows.getOrNull(index) ?: return DesktopEditRows(emptyList(), heading)
+            heading = item.title
+            rows = item.children
+        }
+        return DesktopEditRows(rows, heading)
+    }
+
+    fun keyboardItems(root: List<GlasmioCascadingMenuItem>, compact: List<GlasmioCascadingMenuItem>) =
+        (if (path.size == 1) compact else emptyList()) + currentRows(root).items
+}
+
+internal data class DesktopEditRows(val items: List<GlasmioCascadingMenuItem>, val heading: String?)
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun desktopKeyboardRow(selected: Boolean): Modifier {
+    if (!selected) return Modifier
+    val request = remember { BringIntoViewRequester() }
+    LaunchedEffect(request) { request.bringIntoView() }
+    return Modifier.bringIntoViewRequester(request)
+        .background(LocalGlassColors.current.accent.copy(alpha = .24f), CircleShape)
 }
 
 @Composable
@@ -173,14 +221,10 @@ private fun DesktopEditOverflowRows(
     enabled: Boolean,
 ) {
     val colors = LocalGlassColors.current
-    var current = root
-    var title = labels.more
-    for (index in state.path.drop(1)) {
-        val item = current.getOrNull(index) ?: break
-        title = item.title
-        current = item.children
-    }
+    val (current, heading) = state.currentRows(root)
+    val title = heading ?: labels.more
     val itemKey = state.path
+    val clipboardCount = if (itemKey.size == 1) clipboardRows.size else 0
     Column(Modifier.width(238.dp).heightIn(max = 365.dp).padding(horizontal = 10.dp, vertical = 5.dp)) {
         Row(Modifier.fillMaxWidth().height(38.dp)
             .clickable(enabled, role = Role.Button) { state.back() }, verticalAlignment = Alignment.CenterVertically) {
@@ -189,9 +233,9 @@ private fun DesktopEditOverflowRows(
         }
         if (itemKey.size == 1 && clipboardRows.isNotEmpty()) {
             Row(Modifier.fillMaxWidth().height(42.dp), horizontalArrangement = Arrangement.SpaceAround, verticalAlignment = Alignment.CenterVertically) {
-                clipboardRows.forEach { item ->
+                clipboardRows.forEachIndexed { index, item ->
                     Text(item.title, color = colors.content.copy(alpha = if (item.enabled) 1f else .45f),
-                        modifier = Modifier.clickable(enabled && item.enabled) { item.onClick?.invoke(); close() }
+                        modifier = desktopKeyboardRow(state.keyboard && state.keyboardIndex == index && item.enabled).clickable(enabled && item.enabled) { item.onClick?.invoke(); close() }
                             .padding(5.dp), maxLines = 1)
                 }
             }
@@ -201,6 +245,7 @@ private fun DesktopEditOverflowRows(
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 current.forEachIndexed { index, item ->
                     Row(Modifier.fillMaxWidth().heightIn(min = 40.dp)
+                        .then(desktopKeyboardRow(state.keyboard && state.keyboardIndex == clipboardCount+index && item.enabled))
                         .clickable(enabled && item.enabled, role = Role.Button) {
                             if (item.children.isNotEmpty()) state.openChild(index)
                             else item.onClick?.invoke()
