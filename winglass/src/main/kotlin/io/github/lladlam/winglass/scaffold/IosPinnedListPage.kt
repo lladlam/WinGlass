@@ -353,6 +353,7 @@ fun GlasmioPinnedListPage(
     }
     val scrollEdgeState = rememberGlasmioHeaderScrollEdgeState(listState, collapseEnterBreakpoint)
     val scrollEdgeProvider = remember(scrollEdgeState) { { scrollEdgeState.value } }
+    val titlePivotX = if (androidx.compose.ui.platform.LocalLayoutDirection.current == LayoutDirection.Rtl) 1f else 0f
     GlasmioPinnedPage(
         title = title,
         scrollBarState = listState,
@@ -398,7 +399,7 @@ fun GlasmioPinnedListPage(
                                     val scale = 1f - 0.04f * collapse
                                     scaleX = scale
                                     scaleY = scale
-                                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)
+                                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(titlePivotX, 0.5f)
                                     val blurPx = 6.dp.toPx() * collapse
                                     clip = blurPx >= 0.5f
                                     renderEffect = if (blurPx >= 0.5f) androidx.compose.ui.graphics.BlurEffect(blurPx, blurPx) else null

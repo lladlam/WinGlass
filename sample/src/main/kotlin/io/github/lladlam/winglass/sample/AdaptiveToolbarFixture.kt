@@ -40,6 +40,7 @@ import io.github.lladlam.winglass.glass.render.LocalGlassAdaptiveLuminanceRange
 import io.github.lladlam.winglass.ui.GlasmioIconButton
 import io.github.lladlam.winglass.ui.GlasmioMenu
 import io.github.lladlam.winglass.ui.GlasmioMenuItem
+import io.github.lladlam.winglass.ui.glasmioMenuGesture
 import io.github.lladlam.winglass.ui.GlasmioToolbarActionGroup
 import io.github.lladlam.winglass.scaffold.GlasmioToolbarActionStyle
 
@@ -100,7 +101,9 @@ internal fun AdaptiveToolbarFixture(
                         val anchor: @Composable () -> Unit = {
                             GlasmioIconButton(onClick = {
                                 if (menuTone) menu = true else println("WG_TOOLBAR_ACTION sibling")
-                            }, size = 52.dp) {
+                            }, size = 52.dp, modifier = if (menuTone && captureInput != null) {
+                                Modifier.glasmioMenuGesture(onOpenMenu = { menu = true }, mouseLongPress = true)
+                            } else Modifier) {
                                 Box(Modifier.size(13.dp).background(LocalContentColor.current))
                                 Box(Modifier.align(Alignment.BottomCenter).size(8.dp).background(Color(0xff29bb76)))
                             }

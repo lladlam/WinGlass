@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
@@ -84,6 +86,8 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import io.github.lladlam.winglass.GlassBackdropHost
 import io.github.lladlam.winglass.IosDynamicTypeSize
 import io.github.lladlam.winglass.IosTextStyle
@@ -115,6 +119,7 @@ import io.github.lladlam.winglass.scaffold.GlasmioAdaptiveNavigationScaffold
 import io.github.lladlam.winglass.scaffold.GlasmioFloatingSearch
 import io.github.lladlam.winglass.scaffold.GlasmioNavigationLayout
 import io.github.lladlam.winglass.scaffold.GlasmioPinnedPage
+import io.github.lladlam.winglass.scaffold.GlasmioPinnedListPage
 import io.github.lladlam.winglass.scaffold.LocalGlasmioSidebarInsets
 import io.github.lladlam.winglass.scaffold.glasmioNavigationLayout
 import io.github.lladlam.winglass.scaffold.rememberGlasmioHeaderCollapseState
@@ -631,7 +636,7 @@ private fun portSceneTitle(
                 GlasmioMenusDemo(prefs.dark) { update(prefs.copy(dark = it)) }
             }
             "Sheets" -> PortPage("Sheets", back) { PortSheets() }
-            "Text Styles and Dynamic Type" -> PortPage(active, back) { PortTypography() }
+            "Text Styles and Dynamic Type" -> PortTypography(active, back)
             "Text Editing" -> PortBoundedPage(active, back) { GlasmioTextEditingDemo() }
             "Messages" -> PortBoundedPage("Messages", back) { GlasmioMessageBubblesDemo() }
             "Liquid Glass" -> PortBoundedPage(active, back) {
@@ -833,13 +838,27 @@ private fun portSceneTitle(
     }
 }
 
-@Composable private fun PortTypography() {
-    var size by remember { mutableStateOf(IosDynamicTypeSize.Large) }
+// Adapted from Glasmio c0c1950, copyright 2026 NEORUAA, Apache-2.0.
+// TypographyDemo: keep the actual lazy list, role spacing,
+// named selector, and saveable scale rather than a flat gallery snapshot.
+@Composable private fun PortTypography(title: String, back: () -> Unit) {
+    var size by rememberSaveable { mutableStateOf(IosDynamicTypeSize.Large) }
+    val scroll = rememberLazyListState()
     val styles = rememberGlasmioTextStyles(dynamicTypeSize = size)
-    GlasmioPopUpButton(IosDynamicTypeSize.entries, size, { size = it }, label = { it.displayName })
-    IosTextStyle.entries.forEach { role ->
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            role.variants.forEach { variant -> Text(role.displayName, style = styles[role, variant]) }
+    GlasmioPinnedListPage(title, modifier = Modifier.portObservedScroll(scroll), listState = scroll,
+        onNavigateBack = back, verticalArrangement = Arrangement.spacedBy(20.dp)) {
+        item(key = "dynamic-type-size") {
+            GlasmioPopUpButton(IosDynamicTypeSize.entries, size, { size = it },
+                label = { it.displayName },
+                modifier = Modifier.padding(horizontal = 4.dp).semantics {
+                    contentDescription = "Dynamic Type size"
+                })
+        }
+        items(IosTextStyle.entries, key = { it.name }) { role ->
+            Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                role.variants.forEach { variant -> Text(role.displayName, style = styles[role, variant]) }
+            }
         }
     }
 }
