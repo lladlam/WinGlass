@@ -52,6 +52,28 @@ class PortCatalogNavigationTest {
         assertEquals(entry, nav.visibleTabEntries().last())
     }
 
+    @Test fun adaptiveGlassReturnsToTheExactMaterialsEntryInEitherStack() {
+        val nav = PortCatalogNavigation()
+        nav.push("Materials")
+        val homeMaterials = nav.stack("Home").last()
+        nav.push("Adaptive Glass", homeMaterials)
+        val homeAdaptive = nav.stack("Home").last()
+        assertTrue(portSceneShowsBack(homeAdaptive.contentKey))
+        nav.select("Materials")
+        val tabMaterials = nav.stack("Materials").last()
+        nav.push("Adaptive Glass", tabMaterials)
+        val tabAdaptive = nav.stack("Materials").last()
+        assertNotEquals(homeAdaptive.contentKey, tabAdaptive.contentKey)
+        nav.back(homeAdaptive)
+        assertEquals(tabAdaptive, nav.stack("Materials").last())
+        nav.back(tabAdaptive)
+        assertEquals(tabMaterials, nav.stack("Materials").last())
+        nav.select("Home")
+        assertEquals(homeAdaptive, nav.stack("Home").last())
+        nav.back(homeAdaptive)
+        assertEquals(homeMaterials, nav.stack("Home").last())
+    }
+
     @Test fun sidebarUsesRealRoutesInPinnedOrder() {
         assertEquals(listOf("Controls", "Navigation", "Lists", "Menus", "Sheets", "Text Editing",
             "Text Styles and Dynamic Type", "Messages"), portSidebarCatalogRoutes)

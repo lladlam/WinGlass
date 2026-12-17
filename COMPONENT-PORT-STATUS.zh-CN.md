@@ -4,6 +4,8 @@
 
 ## 本轮代码和可运行入口
 
+另见[可见路线逐页对照](COMPONENT-PORT-ROUTE-AUDIT.zh-CN.md)与[Materials 实窗证据](OPTICS-MATERIALS-CATALOG.zh-CN.md)。
+
 | 范围 | WinGlass 运行入口 | 证据与边界 |
 |---|---|---|
 | 底栏接触折射 | [底栏实测说明](OPTICS-BOTTOM-CONTACT.zh-CN.md) | 共享接触轮廓、拖动释放、RTL、降低透明度和目录入口已实测；选中镜头已接入独立背板和相邻前景；整组仿射与共用按压高光仍待逐帧复核。 |

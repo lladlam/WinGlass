@@ -115,6 +115,25 @@ fun GlassSurface(
     }
 }
 
+/** A clickable material surface retaining its optical recipe through press, drag and release. */
+@Composable
+fun GlasmioMaterialButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    material: NavigationGlassMaterial = NavigationGlassMaterial.RegularSmall,
+    cornerRadius: Dp = GlasmioTheme.dimensions.regularCornerRadius,
+    enabled: Boolean = true,
+    backdrop: Backdrop = LocalGlassBackdrop.current,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    io.github.lladlam.winglass.DesktopButtonSurface(
+        onClick = onClick, modifier = modifier, enabled = enabled, backdrop = backdrop,
+        shape = ContinuousRoundedRectangle(cornerRadius), tint = Color.Unspecified,
+        contentColor = LocalGlassColors.current.content, material = material, cornerRadius = cornerRadius,
+        content = content,
+    )
+}
+
 /** Shared press/drag springs preserve platform input and accessibility semantics. */
 @Composable
 internal fun desktopControlLift(interaction: InteractionSource): Float {

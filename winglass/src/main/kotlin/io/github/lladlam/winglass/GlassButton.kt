@@ -56,11 +56,13 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.lladlam.winglass.core.LocalGlassColors
 import io.github.lladlam.winglass.core.LocalGlassContentColor
 import io.github.lladlam.winglass.glass.ConvexCapsule
 import io.github.lladlam.winglass.glass.LocalGlassBackdrop
+import io.github.lladlam.winglass.glass.NavigationGlassMaterial
 import io.github.lladlam.winglass.glass.GlassSurface as MaterialGlassSurface
 import io.github.lladlam.winglass.glass.inspectDragGestures
 import io.github.lladlam.winglass.glass.render.Backdrop
@@ -110,9 +112,12 @@ internal fun DesktopButtonSurface(
     sampleBackdrop: Boolean = true,
     onLongClick: (() -> Unit)? = null,
     nativeNavigationFlex: Boolean = false,
+    material: NavigationGlassMaterial? = null,
+    cornerRadius: Dp = 1000.dp,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val appearance = LocalGlassAppearance.current
+    val showMaterialMotion = material == null || (appearance.liquidGlassEnabled && !appearance.reduceTransparency)
     val dark = LocalGlassColors.current.isDark
     val interactions = remember { MutableInteractionSource() }
     val hovered by interactions.collectIsHoveredAsState()
@@ -134,7 +139,7 @@ internal fun DesktopButtonSurface(
     ) else Modifier.clickable(
         interactionSource = interactions, indication = null, enabled = enabled, role = Role.Button, onClick = onClick,
     )
-    val input = if (!enabled) Modifier else Modifier
+    val input = if (!enabled || !showMaterialMotion) Modifier else Modifier
         .onPreviewKeyEvent {
             if (it.key == Key.Enter || it.key == Key.NumPadEnter || it.key == Key.Spacebar || it.key == Key.DirectionCenter) {
                 if (it.type == KeyEventType.KeyDown) motion.down(DesktopButtonPressOwner.Keyboard,
@@ -156,7 +161,7 @@ internal fun DesktopButtonSurface(
         }
     val ring = if (focused && enabled) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, shape) else Modifier
     val group = (LocalDesktopBottomContact.current ?: LocalDesktopToolbarGroup.current)?.takeIf {
-        enabled && tint == Color.Unspecified && sampleBackdrop && it.backdrop === backdrop
+        material == null && enabled && tint == Color.Unspecified && sampleBackdrop && it.backdrop === backdrop
     }
     val member = remember { Any() }
     val sources = group?.bottomLens
@@ -172,7 +177,7 @@ internal fun DesktopButtonSurface(
     }
     val hitPlane = modifier.onSizeChanged { measured = it }.then(input).then(clickable)
     val visualTransform = Modifier.graphicsLayer {
-            if (enabled && appearance.liquidGlassEnabled) {
+            if (enabled && appearance.liquidGlassEnabled && showMaterialMotion) {
                 val transform = desktopButtonTransform(size, this.density, motion.pressProgress,
                     motion.offset, nativeNavigationFlex)
                 translationX = transform.translation.x
@@ -194,7 +199,7 @@ internal fun DesktopButtonSurface(
                     if (dark) Color.White.copy(alpha = .09f) else Color.Black.copy(alpha = .055f),
                     Color.Transparent,
                 )))
-                if (motion.glowProgress > .001f && group?.sharesBottomPress(member, density) != true &&
+                if (showMaterialMotion && motion.glowProgress > .001f && group?.sharesBottomPress(member, density) != true &&
                     group?.sharesTopPress(member, density) != true) {
                     drawDesktopButtonGlow(motion.position, motion.glowProgress, motion.dissipationProgress,
                         dark, tint.takeIf { it != Color.Unspecified })
@@ -223,12 +228,14 @@ internal fun DesktopButtonSurface(
                 } else Modifier
             val menuRecording = if (group != null && sources == null)
                 Modifier.retainToolbarMenuForeground(group, member) else Modifier
-            Box(Modifier.align(Alignment.Center).then(recording).then(menuRecording), content = content)
+            if (material != null) content(this)
+            else Box(Modifier.align(Alignment.Center).then(recording).then(menuRecording), content = content)
         }
     }
     if (group == null) {
         MaterialGlassSurface(hitPlane.then(visualTransform), backdrop = backdrop, sampleBackdrop = sampleBackdrop,
-            cornerRadius = 1000.dp, shape = shape, tint = tint, content = buttonContent)
+            material = material ?: NavigationGlassMaterial.RegularSmall,
+            cornerRadius = cornerRadius, shape = shape, tint = tint, content = buttonContent)
     } else {
         val press = { ToolbarContactPress(motion.position, motion.glowProgress, motion.dissipationProgress) }
         if (sources == null) {

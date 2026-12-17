@@ -315,7 +315,10 @@ fun GlasmioPinnedListPage(
     content = content,
 )
 
-/** Set [showScrollBar] to false to hide the draggable indicator while keeping list scrolling and title collapse. */
+/**
+ * Set [showScrollBar] to false to hide only the indicator.
+ * Set [bodyOverBackdrop] for glass-heavy pages whose controls should sample only the wallpaper.
+ */
 @Composable
 fun GlasmioPinnedListPage(
     title: String,
@@ -339,6 +342,7 @@ fun GlasmioPinnedListPage(
     backgroundBrush: Brush? = null,
     bottomPaddingValues: PaddingValues? = null,
     showScrollBar: Boolean,
+    bodyOverBackdrop: Boolean = false,
     content: LazyListScope.() -> Unit,
 ) {
     // The title collapses on a breakpoint, while the material keeps fading with the scroll offset.
@@ -371,6 +375,7 @@ fun GlasmioPinnedListPage(
         backgroundColor = backgroundColor,
         backgroundBrush = backgroundBrush,
         showScrollBar = showScrollBar,
+        bodyOverBackdrop = bodyOverBackdrop,
     ) { contentPadding ->
         val listContentPadding = remember(contentPadding, horizontalContentPadding) {
             object : PaddingValues by contentPadding {
@@ -546,6 +551,7 @@ fun GlasmioPinnedPage(
     bottomPaddingValues: PaddingValues? = null,
     reverseScrolling: Boolean = false,
     showScrollBar: Boolean,
+    bodyOverBackdrop: Boolean = false,
     content: @Composable BoxScope.(PaddingValues) -> Unit,
 ) {
     val colors = LocalGlassColors.current
@@ -573,12 +579,19 @@ fun GlasmioPinnedPage(
                     else Modifier.background(pageBackground)
                 Box(Modifier.fillMaxSize().then(pageModifier).windowInsetsPadding(glasmioPageHorizontalInsets(includeSidebar = true))) {
                     background?.invoke(this)
-                    CompositionLocalProvider(LocalPageScrollBarState provides scrollBarState) {
+                    if (!bodyOverBackdrop) CompositionLocalProvider(LocalPageScrollBarState provides scrollBarState) {
                         GlasmioOverscrollHost { content(contentPadding) }
                     }
                 }
             },
             overlayContent = {
+                if (bodyOverBackdrop) {
+                    Box(Modifier.fillMaxSize().windowInsetsPadding(glasmioPageHorizontalInsets(includeSidebar = true))) {
+                        CompositionLocalProvider(LocalPageScrollBarState provides scrollBarState) {
+                            GlasmioOverscrollHost { content(contentPadding) }
+                        }
+                    }
+                }
                 val source = LocalBackdropFrame.current
                 val coords = remember { arrayOfNulls<LayoutCoordinates>(1) }
                 Box(

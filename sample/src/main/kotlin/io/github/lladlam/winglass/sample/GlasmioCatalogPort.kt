@@ -636,9 +636,8 @@ private fun portSceneTitle(
             "Search" -> PortPage("Search", back) { PortSearch(open) }
             "Settings" -> PortSettings(prefs, update, open)
             "About" -> PortPage("About") { PortAbout() }
-            "Materials" -> PortBoundedPage("Materials", back) {
-                GlasmioMaterialsDemo()
-            }
+            "Materials" -> GlasmioMaterialsDemo(onAdaptive = { open("Adaptive Glass") }, onBack = back)
+            "Adaptive Glass" -> GlasmioAdaptiveMaterialsDemo()
             "Controls" -> PortPage("Controls", back) { GlasmioControlsDemo() }
             "Navigation" -> GlasmioNavigationDemo(back)
             "Lists" -> PortBoundedPage("Lists", back) { GlasmioListDemo() }
