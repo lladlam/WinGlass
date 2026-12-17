@@ -27,6 +27,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
@@ -84,7 +85,32 @@ fun GlasmioMenu(
     content: @Composable ColumnScope.(Backdrop, close: () -> Unit) -> Unit,
 ) {
     var bounds by remember { mutableStateOf<Rect?>(null) }
-    val source = menuAnchorState?.liveBounds ?: bounds
+    val source = if (menuAnchorState == null) bounds else menuAnchorState.renderBounds(expanded)
+    val anchorOwner = remember { Any() }
+    val currentChange by rememberUpdatedState(onExpandedChange)
+    val currentExpanded by rememberUpdatedState(expanded)
+    DisposableEffect(menuAnchorState, anchorOwner) {
+        onDispose { menuAnchorState?.release(anchorOwner) }
+    }
+    LaunchedEffect(menuAnchorState, expanded) {
+        if (expanded) menuAnchorState?.acquire(anchorOwner)
+    }
+    LaunchedEffect(menuAnchorState, expanded, menuAnchorState?.liveBounds == null) {
+        if (expanded && menuAnchorState != null && menuAnchorState.liveBounds == null) {
+            // A keyed toolbar may replace its anchor within this layout pass.
+            // Give the incoming owner a frame to publish before declaring it gone.
+            repeat(2) { withFrameNanos { } }
+            if (currentExpanded && menuAnchorState.liveBounds == null) {
+                if (menuAnchorState.renderBounds(false) == null) menuAnchorState.release(anchorOwner)
+                currentChange(false)
+            }
+        }
+    }
+    val onMenuClosed = {
+        if (!currentExpanded) menuAnchorState?.release(anchorOwner)
+        onClosed?.invoke()
+        Unit
+    }
     val motion = remember { LiquidMenuMorphMotion() }
     val morphing = remember { mutableStateOf(false) }
     val appearance = LocalGlassAppearance.current
@@ -96,6 +122,7 @@ fun GlasmioMenu(
         source != null && source.width > 0 && source.height > 0
     val isVisible = rememberUpdatedState(expanded && liquid)
     val acceptsDrag = rememberUpdatedState(expanded)
+    val rowsInteractive = expanded && LocalDesktopCascadeItemInteractive.current
     val drag = remember { DesktopMenuDragSession { acceptsDrag.value } }
     val anchorPortal = remember {
         DesktopMenuAnchorPortal({ isVisible.value || morphing.value }, { morphing.value })
@@ -114,33 +141,31 @@ fun GlasmioMenu(
         }
         if (liquid) {
             DesktopLiquidMenu(expanded, { onExpandedChange(false) }, backdrop, source,
-                forceBelowAnchor, centerHorizontally, start, maxHeight, onClosed = onClosed, motion = motion, mounted = morphing,
+                forceBelowAnchor, centerHorizontally, start, maxHeight, onClosed = onMenuClosed, motion = motion, mounted = morphing,
                 maxWidth = cascadeMetrics?.width ?: 300.dp, padding = if (cascadeMetrics != null) CascadePadding else 6.dp,
                 pane = paneTitle, anchorPortal = anchorPortal.takeIf { refracting && stack == null },
                 drag = drag, rear = stack, renderOptics = refracting,
             ) {
-                CompositionLocalProvider(LocalDesktopMenuDrag provides drag) {
+                CompositionLocalProvider(
+                    LocalDesktopMenuDrag provides drag, LocalDesktopCascadeItemInteractive provides rowsInteractive,
+                ) {
                     content(backdrop) { onExpandedChange(false) }
                 }
             }
-        } else GlassPopup(
-            expanded, { onExpandedChange(false) }, backdrop, menuAnchorState?.liveBounds,
+        } else if (menuAnchorState == null || source != null) GlassPopup(
+            expanded, { onExpandedChange(false) }, backdrop, source.takeIf { menuAnchorState != null },
             preferredBelow = forceBelowAnchor, centerHorizontally = centerHorizontally,
             alignStart = start,
-            onClosed = onClosed,
+            onClosed = onMenuClosed,
             maxHeight = maxHeight,
             maxWidth = cascadeMetrics?.width ?: 300.dp,
             drag = drag,
         ) {
-            CompositionLocalProvider(LocalDesktopMenuDrag provides drag) {
+            CompositionLocalProvider(
+                LocalDesktopMenuDrag provides drag, LocalDesktopCascadeItemInteractive provides rowsInteractive,
+            ) {
                 content(backdrop) { onExpandedChange(false) }
             }
-        }
-    }
-    if (expanded && menuAnchorState != null) {
-        DisposableEffect(menuAnchorState) {
-            menuAnchorState.acquire()
-            onDispose { menuAnchorState.release() }
         }
     }
 }
