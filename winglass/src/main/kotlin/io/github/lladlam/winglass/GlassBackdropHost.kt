@@ -25,6 +25,7 @@ import kotlin.math.roundToInt
 
 internal class BackdropFrame(
     val workingRange: GlassWorkingPrecision = GlassWorkingPrecision.Sdr8,
+    val retainMenuPaint: Boolean = false,
 ) {
     // A bounded producer can invalidate its retained consumers before the scene
     // draw. Raster uploads themselves never write observable state.
@@ -40,6 +41,7 @@ internal class BackdropFrame(
             field = value
         }
     private var buffer: Surface? = null
+    private var drawnHostSnapshots = 0
     private val hostObservers = LinkedHashSet<() -> Unit>()
 
     fun observeHostFrame(observer: () -> Unit): () -> Unit {
@@ -48,6 +50,7 @@ internal class BackdropFrame(
     }
 
     fun publishHostFrame() {
+        if (TraceHostCapture) println("WG_HOST_CAPTURE host=${System.identityHashCode(this)} count=${++drawnHostSnapshots}")
         if (hostObservers.isNotEmpty()) hostObservers.toList().forEach { it() }
     }
     val opticalMips = DesktopGlassMipPyramid()
@@ -87,9 +90,32 @@ fun GlassBackdropHost(
     modifier: Modifier = Modifier,
     sampledContent: @Composable BoxScope.() -> Unit,
     overlayContent: @Composable BoxScope.() -> Unit,
+) = GlassBackdropHostImpl(modifier, null, sampledContent, overlayContent)
+
+/**
+ * Retain menu paint separately from this explicitly tracked source. In [observeSourceMotion],
+ * read any state that changes a sampled child's graphics-layer properties without making it redraw.
+ * Ordinary draw and composition changes still use the normal capture path. Pass an empty callback
+ * only if the source has no independently animated descendant layer properties.
+ */
+@Composable
+fun GlassBackdropHostWithTrackedSource(
+    modifier: Modifier = Modifier,
+    observeSourceMotion: () -> Unit,
+    sampledContent: @Composable BoxScope.() -> Unit,
+    overlayContent: @Composable BoxScope.() -> Unit,
+) = GlassBackdropHostImpl(modifier, observeSourceMotion, sampledContent, overlayContent)
+
+@Composable
+private fun GlassBackdropHostImpl(
+    modifier: Modifier,
+    observeSourceMotion: (() -> Unit)?,
+    sampledContent: @Composable BoxScope.() -> Unit,
+    overlayContent: @Composable BoxScope.() -> Unit,
 ) {
     val workingRange = LocalGlassDynamicRange.current.workingPrecision
-    val frame = remember(workingRange) { BackdropFrame(workingRange) }
+    val tracked = observeSourceMotion != null
+    val frame = remember(workingRange, tracked) { BackdropFrame(workingRange, retainMenuPaint = tracked) }
     val backdrop = remember(frame) { Backdrop(frame) }
     val scope = rememberCoroutineScope()
     val contentChanges = remember(frame, scope) { GlassHostContentChanges(scope) }
@@ -106,6 +132,7 @@ fun GlassBackdropHost(
             Modifier.onGloballyPositioned { frame.sourceCoordinates = it }
                 .drawWithContent {
                     if (sample && size.width > 0f && size.height > 0f) {
+                        observeSourceMotion?.invoke()
                         val canvas = drawContext.canvas
                         val buffer = frame.bufferFor(size.width.roundToInt(), size.height.roundToInt())
                         buffer.canvas.clear(0)
@@ -143,3 +170,5 @@ fun GlassBackdropHost(
         }
     }
 }
+
+private val TraceHostCapture = java.lang.Boolean.getBoolean("winglass.qa.traceHostCapture")

@@ -22,6 +22,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.lladlam.winglass.GlassBackdropHost
+import io.github.lladlam.winglass.GlassBackdropHostWithTrackedSource
 import io.github.lladlam.winglass.OpticalGlassSurface
 import io.github.lladlam.winglass.ui.DesktopControlLensSource
 import io.github.lladlam.winglass.ui.LocalDesktopSheetLens
@@ -53,7 +54,7 @@ fun GlasmioBackdropHost(
     sampledColor: Color,
     modifier: Modifier = Modifier,
     overlayContent: @Composable BoxScope.() -> Unit,
-) = GlassBackdropHost(modifier, { Box(Modifier.matchParentSize().background(sampledColor)) }, overlayContent)
+) = GlassBackdropHostWithTrackedSource(modifier, {}, { Box(Modifier.matchParentSize().background(sampledColor)) }, overlayContent)
 
 @Composable
 fun GlasmioBackdropProvider(backdrop: Backdrop, content: @Composable () -> Unit) {

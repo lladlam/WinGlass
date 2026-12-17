@@ -71,6 +71,7 @@ internal class DesktopGlassMipPyramid : AutoCloseable {
     private val levels = mutableListOf<DesktopGlassLevel>()
     private val buffers = mutableListOf<Surface>()
     private var bufferRange: GlassWorkingPrecision? = null
+    private var builtLevels = 0
 
     fun clearFrame() {
         levels.forEach { it.shader.close() }
@@ -108,6 +109,7 @@ internal class DesktopGlassMipPyramid : AutoCloseable {
                     }
                 }
             }
+            if (TraceGlassMip) println("WG_MIP_BUILD pyramid=${System.identityHashCode(this)} count=${++builtLevels} level=${i + 1}")
             levels.add(DesktopGlassLevel(buffer.makeImageSnapshot().use { image ->
                 image.makeShader(FilterTileMode.CLAMP, FilterTileMode.CLAMP, SamplingMode.LINEAR)
             }, width, height, input.workingRange))
@@ -279,3 +281,5 @@ half4 controlLensColor(float2 p, float3 field) {
     return half4(spectral) + base * (1.0 - half(spectral.a));
 }
 """
+
+private val TraceGlassMip = java.lang.Boolean.getBoolean("winglass.qa.traceGlassMip")

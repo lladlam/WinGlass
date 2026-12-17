@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.DisposableEffect
@@ -142,8 +143,18 @@ internal fun DesktopLiquidMenu(
 
     GlasmioOverlay(dismiss = onDismiss.takeIf { visible }, pane = pane) {
         val frame = backdrop.frame
+        val retainPaint = frame?.retainMenuPaint == true && renderOptics && !DisableMenuCaptureRevision
+        val sourceRevision = remember(frame) { mutableLongStateOf(0L) }
+        if (frame != null && retainPaint) DisposableEffect(frame) {
+            var revision = 0L
+            val detach = frame.observeHostFrame { sourceRevision.longValue = ++revision }
+            onDispose { detach() }
+        }
+        // Keep animated menu paint separate from the source draw. Generic foreground
+        // surfaces retain the original draw path and their first-frame behavior.
+        val materialLayer = if (retainPaint) Modifier.graphicsLayer() else Modifier
         Layout(
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier.fillMaxSize().then(materialLayer)
                 .onGloballyPositioned {
                     placement.coordinates = it
                     placement.origin = it.positionInWindow()
@@ -151,6 +162,7 @@ internal fun DesktopLiquidMenu(
                 }
                 .drawWithContent {
                     if (mounted.value) {
+                        sourceRevision.longValue
                         val m = elasticFrame()
                         val g = DesktopMenuGeometry(m, placement.origin, toolbarOutline)
                         val light = toolbarLight?.invoke(g, g.menuOpticalDarkFraction(dark)?.let { it >= .5f } ?: dark)
@@ -254,3 +266,5 @@ internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawDesktopMenuFac
 }
 
 private val TraceAdaptiveMenuTone = java.lang.Boolean.getBoolean("winglass.qa.traceAdaptiveMenuTone")
+
+private val DisableMenuCaptureRevision = java.lang.Boolean.getBoolean("winglass.qa.disableCaptureLayer")

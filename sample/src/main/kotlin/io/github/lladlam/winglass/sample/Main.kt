@@ -61,6 +61,7 @@ fun main(args: Array<String>) = application {
     val traceMessageKeys = messages && java.lang.Boolean.getBoolean("winglass.qa.traceMessageFocus")
     val glasmioCatalog = "--glasmio-catalog" in args
     val adaptiveToolbar = "--adaptive-toolbar-fixture" in args
+    val captureInput = if ("--live-backdrop" in args) remember { BackdropCaptureFixtureInput() } else null
     val adaptiveAppearance = "--adaptive-appearance-fixture" in args
     val catalogFontScale = args.firstOrNull { it.startsWith("--catalog-font-scale=") }
         ?.substringAfter('=')?.toFloatOrNull()?.takeIf { it in 1f..2f }
@@ -79,7 +80,7 @@ fun main(args: Array<String>) = application {
         onCloseRequest = ::exitApplication,
         onPreviewKeyEvent = {
             if (traceMessageKeys) println("WG_MESSAGE_WINDOW_KEY ${it.key} ${it.type}")
-            sidebarExtension && sidebarInputs.dispatch(it)
+            captureInput?.dispatch(it) == true || (sidebarExtension && sidebarInputs.dispatch(it))
         },
         undecorated = capturePath != null,
         resizable = capturePath == null,
@@ -92,7 +93,7 @@ fun main(args: Array<String>) = application {
             }),
     ) {
         if (listSwipe) ListSwipeFixture(darkFixture, "--rtl" in args, "--leading" in args)
-        else if (adaptiveToolbar) AdaptiveToolbarFixture(darkFixture, "--rtl" in args, "--reduced" in args, "--separated" in args, "--menu-tone" in args)
+        else if (adaptiveToolbar) AdaptiveToolbarFixture(darkFixture, "--rtl" in args, "--reduced" in args, "--separated" in args, "--menu-tone" in args, captureInput)
         else if (adaptiveAppearance) AdaptiveAppearanceFixture(darkFixture, "--reduced" in args)
         else if (glasmioCatalog) {
             val base = LocalDensity.current

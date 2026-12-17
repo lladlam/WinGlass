@@ -13,6 +13,7 @@
 | 目录标题与滚动 | [固定顶栏与底栏交接](OPTICS-CATALOG-PINNED-HEADER.zh-CN.md) | 真实目录的大／小标题、独立采样的滚动边缘和当前页的底栏驱动。 |
 | 共享顶栏与返回交接 | [目录共享顶栏](OPTICS-CATALOG-SHARED-HEADER.zh-CN.md) | 动作留在固定视口，源／目标输入单一归属，复用自适应背板；[紧凑标题随场景变换](OPTICS-CATALOG-SCENE-TITLE.zh-CN.md)，[同键组保留与组级显隐](OPTICS-CATALOG-KEYED-GROUPS.zh-CN.md)；[同组按钮位置弹簧](OPTICS-CATALOG-ACTION-SPRINGS.zh-CN.md)；[组宽与入场保护](OPTICS-CATALOG-ACTION-ENTRY.zh-CN.md)，[退场前景与点击隔离](OPTICS-CATALOG-ACTION-EXIT.zh-CN.md)，[共享玻璃的宽高回弹](OPTICS-CATALOG-CONTOUR-RECOIL.zh-CN.md)；[宽窗同排布局](OPTICS-CATALOG-SHARED-TOP-ROW.zh-CN.md) 已接入，并支持[空间不足时操作归入菜单](OPTICS-CATALOG-TOP-OVERFLOW.zh-CN.md)；极端宽度、原版玻璃对照和跨设备验收仍待做。 |
 | 专用音量条 | `:sample:run --args="--volume-fixture"` | 原版 52dp 音量胶囊，拖动立即预览，图标分档、纵向手势让权、RTL、禁用；深浅两色实际操作；不读写操作系统音量 |
+| 菜单底图隔离 | [快照与折射回归](OPTICS-MENU-CAPTURE.zh-CN.md) | 已明确提供背板变更信号的场景保留菜单绘制层，默认来源不变。 |
 | 自适应玻璃与工具栏组 | [局部亮暗和工具栏合组](OPTICS-ADAPTIVE-APPEARANCE.zh-CN.md) | 单块与组级亮暗联动，菜单接手时继承工具栏材质；Windows 与 Android 的设备同帧仍待对照。 |
 | 自适应滑杆／分段 | [真实跨区手势](OPTICS-ADAPTIVE-SEGMENTED.zh-CN.md) | 一套布局和手势平面，Adaptive 实时值及横跨到邻项；普通模式松手才提交。 |
 | 文本与图标按钮 | `:sample:run --args="--button-fixture"` | 按压抬升、拖动弯曲、松手弹簧、高光合成；Linux 深浅两色实测按住、拖动、释放、点击、禁用、键盘和长按回调 |
