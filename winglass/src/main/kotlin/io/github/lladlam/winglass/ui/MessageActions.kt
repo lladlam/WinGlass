@@ -87,7 +87,14 @@ import kotlin.math.sin
 
 /** The host owns the emoji and the identity used to persist its reaction. */
 @Immutable
-data class GlasmioMessageReaction(val id: String, val label: String, val emoji: String)
+data class GlasmioMessageReaction(
+    val id: String,
+    val label: String,
+    val emoji: String,
+    val artwork: GlasmioMessageReactionArtwork?,
+) {
+    constructor(id: String, label: String, emoji: String) : this(id, label, emoji, null)
+}
 
 @Composable
 fun GlasmioMessageContextMenu(
@@ -403,6 +410,7 @@ private fun DesktopReactionPicker(
                     val stacked = '\n' in reaction.emoji
                     Text(
                         reaction.emoji,
+                        modifier = reaction.artwork?.let { desktopTapbackArtwork(it) } ?: Modifier,
                         fontSize = ((if (stacked) 16f else 28f) * pickerScale / density.fontScale).sp,
                         lineHeight = ((if (stacked) 16f else 32f) * pickerScale / density.fontScale).sp,
                         fontWeight = if (stacked) FontWeight.Bold else FontWeight.Normal,

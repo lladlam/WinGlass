@@ -67,6 +67,7 @@ import io.github.lladlam.winglass.ui.GlasmioCascadingMenuItem
 import io.github.lladlam.winglass.ui.GlasmioMessageBubble
 import io.github.lladlam.winglass.ui.GlasmioMessageContextMenu
 import io.github.lladlam.winglass.ui.GlasmioMessageReaction
+import io.github.lladlam.winglass.ui.GlasmioMessageReactionArtwork
 import io.github.lladlam.winglass.ui.MessageBubbleDefaults
 
 private data class DemoMessage(
@@ -89,12 +90,12 @@ private fun initialMessages() = listOf(
 )
 
 private val MessageReactions = listOf(
-    GlasmioMessageReaction("love", "Love", "❤️"),
-    GlasmioMessageReaction("like", "Like", "👍"),
-    GlasmioMessageReaction("dislike", "Dislike", "👎"),
-    GlasmioMessageReaction("laugh", "Laugh", "HA\nHA"),
-    GlasmioMessageReaction("emphasize", "Emphasize", "‼️"),
-    GlasmioMessageReaction("question", "Question", "❓"),
+    GlasmioMessageReaction("love", "Love", "❤️", GlasmioMessageReactionArtwork.Heart),
+    GlasmioMessageReaction("like", "Like", "👍", GlasmioMessageReactionArtwork.ThumbsUp),
+    GlasmioMessageReaction("dislike", "Dislike", "👎", GlasmioMessageReactionArtwork.ThumbsDown),
+    GlasmioMessageReaction("laugh", "Laugh", "HA\nHA", GlasmioMessageReactionArtwork.Laugh),
+    GlasmioMessageReaction("emphasize", "Emphasize", "‼️", GlasmioMessageReactionArtwork.Exclamation),
+    GlasmioMessageReaction("question", "Question", "❓", GlasmioMessageReactionArtwork.Question),
     GlasmioMessageReaction("star", "Star", "🌟"),
 )
 
