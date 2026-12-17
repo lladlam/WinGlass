@@ -4,6 +4,7 @@ package io.github.lladlam.winglass.glass
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
@@ -168,6 +169,7 @@ internal fun DesktopToolbarContactHost(
         if (darkTarget) 1f else 0f, spring(dampingRatio = 1f, stiffness = 157.91367f, visibilityThreshold = .001f),
         label = "DesktopAdaptiveToolbar",
     )
+    SideEffect { group.adaptiveTone = tone }
     val traceTone = remember { java.lang.Boolean.getBoolean("winglass.qa.traceAdaptiveToolbar") }
     val pulse = remember { DesktopToolbarPulse() }.takeIf { participating && !bottom }
     val tracePress = remember { java.lang.Boolean.getBoolean("winglass.qa.traceTopTabOptics") }

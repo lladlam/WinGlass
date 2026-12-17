@@ -92,7 +92,7 @@ fun main(args: Array<String>) = application {
             }),
     ) {
         if (listSwipe) ListSwipeFixture(darkFixture, "--rtl" in args, "--leading" in args)
-        else if (adaptiveToolbar) AdaptiveToolbarFixture(darkFixture, "--rtl" in args, "--reduced" in args, "--separated" in args)
+        else if (adaptiveToolbar) AdaptiveToolbarFixture(darkFixture, "--rtl" in args, "--reduced" in args, "--separated" in args, "--menu-tone" in args)
         else if (adaptiveAppearance) AdaptiveAppearanceFixture(darkFixture, "--reduced" in args)
         else if (glasmioCatalog) {
             val base = LocalDensity.current

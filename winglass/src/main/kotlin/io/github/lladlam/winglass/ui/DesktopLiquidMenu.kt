@@ -40,12 +40,13 @@ import io.github.lladlam.winglass.DesktopMenuGeometry
 import io.github.lladlam.winglass.ToolbarMenuOutline
 import io.github.lladlam.winglass.ToolbarSharedPress
 import io.github.lladlam.winglass.menuFaceOptics
+import io.github.lladlam.winglass.menuFaceTint
+import io.github.lladlam.winglass.menuOpticalDarkFraction
 import io.github.lladlam.winglass.menuMaterialProgress
 import io.github.lladlam.winglass.core.LocalGlassColors
 import io.github.lladlam.winglass.drawGlass
 import io.github.lladlam.winglass.drawDesktopMenuShadow
 import io.github.lladlam.winglass.glass.LiquidMenuMorphMotion
-import io.github.lladlam.winglass.glass.regularGlassDiffusionFaceFill
 import io.github.lladlam.winglass.glass.render.Backdrop
 import io.github.lladlam.winglass.core.LocalGlassAppearance
 import kotlin.math.roundToInt
@@ -152,7 +153,12 @@ internal fun DesktopLiquidMenu(
                     if (mounted.value) {
                         val m = elasticFrame()
                         val g = DesktopMenuGeometry(m, placement.origin, toolbarOutline)
-                        val light = toolbarLight?.invoke(g, dark)
+                        val light = toolbarLight?.invoke(g, g.menuOpticalDarkFraction(dark)?.let { it >= .5f } ?: dark)
+                        if (TraceAdaptiveMenuTone && toolbarOutline != null) println(
+                            "WG_MENU_TONE shown=$visible from=${toolbarOutline.adaptiveToneAtAcquisition} " +
+                                "progress=${m.contentProgress} edge=${g.menuOpticalDarkFraction(dark)} " +
+                                "body=${g.incoming.left},${g.incoming.top},${g.incoming.right},${g.incoming.bottom}",
+                        )
                         if (traceToolbarLight && light != null) println(
                             "${if (toolbarOutline == null) "EXTERNAL_MENU_PRESS" else "TOP_MENU_PRESS"} " +
                                 "${light.center.x} ${light.center.y} ${light.opacity.y} ${m.sourceOpacity}",
@@ -239,10 +245,12 @@ internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawDesktopMenuFac
     val shader = frame?.shader
     if (coord?.isAttached == true && source?.isAttached == true && shader != null) {
         val optics = g.menuFaceOptics(density, dark, diffusion)
-        drawGlass(shader, source, coord, 0f, 0f, 0f, regularGlassDiffusionFaceFill(dark, diffusion),
+        drawGlass(shader, source, coord, 0f, 0f, 0f, g.menuFaceTint(dark, diffusion),
             optics = optics, allowOuterStroke = true, frame = frame, menu = g, menuGaussian = gaussian.update(g))
     } else {
         drawRoundRect(fallback, g.incoming.topLeft, g.incoming.size,
             androidx.compose.ui.geometry.CornerRadius(m.radiusX, m.radiusY))
     }
 }
+
+private val TraceAdaptiveMenuTone = java.lang.Boolean.getBoolean("winglass.qa.traceAdaptiveMenuTone")

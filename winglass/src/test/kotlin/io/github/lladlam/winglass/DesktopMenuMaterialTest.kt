@@ -1,5 +1,6 @@
 package io.github.lladlam.winglass
 
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -66,6 +67,28 @@ class DesktopMenuMaterialTest {
         assertTrue(abs(near.blurRadius - start.blurRadius) < abs(far.blurRadius - start.blurRadius))
     }
 
+    @Test fun adaptiveGroupHandsOffItsPresentedFractionAndSettlesToTheDestination() {
+        for ((environmentDark, sourceTone) in listOf(false to 1f, true to 0f, false to .72f)) {
+            fun at(progress: Float): DesktopMenuGeometry {
+                val g = geometry(progress)
+                return g.copy(toolbarOutline = requireNotNull(g.toolbarOutline).copy(adaptiveToneAtAcquisition = sourceTone))
+            }
+            val start = at(0f)
+            assertEquals(desktopToolbarContactOptics(44f, 1f, sourceTone >= .5f, diffusion,
+                adaptiveFraction = sourceTone), start.menuFaceOptics(1f, environmentDark, diffusion))
+            val destination = if (environmentDark) 1f else 0f
+            val quick = at(.05f)
+            assertTrue(abs(requireNotNull(quick.menuOpticalDarkFraction(environmentDark)) - (sourceTone + destination) * .5f) < .001f)
+            assertEquals(destination, at(.1f).menuOpticalDarkFraction(environmentDark))
+            assertEquals(null, at(1f).menuOpticalDarkFraction(environmentDark))
+            assertEquals(regularGlassDiffusionFaceFill(environmentDark, diffusion), at(1f).menuFaceTint(environmentDark, diffusion))
+            assertEquals(at(1f).copy(toolbarOutline = null).menuFaceOptics(1f, environmentDark, diffusion),
+                at(1f).menuFaceOptics(1f, environmentDark, diffusion))
+            assertEquals(start.menuFaceTint(environmentDark, diffusion),
+                start.copy(frame = start.frame.copy(sourceOpacity = .2f)).menuFaceTint(environmentDark, diffusion))
+        }
+    }
+
     private val stripes = """
         half4 main(float2 p) {
             float f = step(.36, fract(p.x / 11.0 + p.y / 41.0));
@@ -73,7 +96,10 @@ class DesktopMenuMaterialTest {
         }
     """
 
-    private fun render(grouped: Boolean, g: DesktopMenuGeometry, optics: DesktopOptics, proof: String): IntArray {
+    private fun render(
+        grouped: Boolean, g: DesktopMenuGeometry, optics: DesktopOptics, proof: String,
+        tint: Color = regularGlassDiffusionFaceFill(true, diffusion),
+    ): IntArray {
         val w = 124
         val h = 75
         return RuntimeEffect.makeForShader(stripes).use { stripesShader ->
@@ -91,12 +117,11 @@ class DesktopMenuMaterialTest {
                             if (grouped) b.bindMenuGeometry(g) else
                                 b.bindToolbarUnion(DesktopToolbarUnion(group.capsules.map { it.translate(outgoing.center) }, group.smoothness))
                             g.toolbarPress?.let { b.bindToolbarPress(it) }
-                            b.uniform("nativeEdgeDark", 1f)
+                            b.uniform("nativeEdgeDark", optics.edgeDarkFraction ?: if (optics.dark) 1f else 0f)
                             b.uniform("nativeEdgeClear", 0f)
                             b.uniform("outerStrokeEnabled", 1f)
                             b.uniform("controlProfile", 0f, 0f, 0f, 0f)
                             b.uniform("edgeWidth", 1f)
-                            val tint = regularGlassDiffusionFaceFill(true, diffusion)
                             b.uniform("tint", tint.red, tint.green, tint.blue, tint.alpha)
                             b.uniform("adaptive", 0f)
                             b.bindDesktopOptics(optics)
@@ -153,6 +178,28 @@ class DesktopMenuMaterialTest {
             println("Identical striped source; ROI 82×36; RGB abs delta old=$baseline, matched=$matched")
         assertTrue(baseline.first > 200, "Expected a visible material jump: $baseline")
         assertTrue(matched.second * 3 < baseline.second, "Material handoff got worse: $baseline versus $matched")
+    }
+
+    @Test fun controlledSkiaDarkGroupMatchesTheStartingMenuInsteadOfFlashingLight() {
+        val start = geometry(0f)
+        val matching = start.copy(toolbarOutline = group.copy(adaptiveToneAtAcquisition = 1f))
+        val source = render(false, start, desktopToolbarContactOptics(44f, 1f, true, diffusion, adaptiveFraction = 1f),
+            "07-adaptive-original")
+        val old = render(true, start, start.menuFaceOptics(1f, false, diffusion),
+            "08-adaptive-old", start.menuFaceTint(false, diffusion))
+        val actual = render(true, matching, matching.menuFaceOptics(1f, false, diffusion),
+            "09-adaptive-new", matching.menuFaceTint(false, diffusion))
+        // Same backdrop in all cases. Measure interiors away from the Gaussian/analytic contour rim.
+        val interior = (23..45).flatMap { y -> ((25..49) + (75..99)).map { x -> y * 124 + x } }
+        fun delta(frame: IntArray) = interior.sumOf { i ->
+            listOf(0, 8, 16).sumOf { n -> abs((source[i] ushr n and 255) - (frame[i] ushr n and 255)) }
+        }
+        val previous = delta(old)
+        val retained = delta(actual)
+        if (System.getenv("WIN_GLASS_MATERIAL_PROOF") != null)
+            println("Adaptive dark toolbar into light menu; same backdrop RGB absolute difference $previous -> $retained")
+        assertTrue(previous > 3000)
+        assertTrue(retained * 4 < previous, "$previous vs $retained")
     }
 
     private val held = ToolbarSharedPress(Offset(-28f, -4f), Offset(33f, 33f), Offset(.35f, .85f),

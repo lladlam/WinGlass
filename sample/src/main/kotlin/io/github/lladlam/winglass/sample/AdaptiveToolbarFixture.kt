@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.AbsoluteAlignment
@@ -29,13 +30,18 @@ import io.github.lladlam.winglass.core.GlassAppearance
 import io.github.lladlam.winglass.core.GlasmioTheme
 import io.github.lladlam.winglass.glass.render.LocalGlassAdaptiveLuminanceRange
 import io.github.lladlam.winglass.ui.GlasmioIconButton
+import io.github.lladlam.winglass.ui.GlasmioMenu
+import io.github.lladlam.winglass.ui.GlasmioMenuItem
 import io.github.lladlam.winglass.ui.GlasmioToolbarActionGroup
 import io.github.lladlam.winglass.scaffold.GlasmioToolbarActionStyle
 
 /** Exercises both member foregrounds and the contact shader without a mock backdrop. */
 @Composable
-internal fun AdaptiveToolbarFixture(dark: Boolean, rtl: Boolean, reduced: Boolean, separated: Boolean) {
+internal fun AdaptiveToolbarFixture(
+    dark: Boolean, rtl: Boolean, reduced: Boolean, separated: Boolean, menuTone: Boolean,
+) {
     var lane by remember { mutableIntStateOf(1) }
+    var menu by remember { mutableStateOf(false) }
     val style = if (separated) GlasmioToolbarActionStyle.Separated else GlasmioToolbarActionStyle.Merged
     GlasmioTheme(isDark = dark, appearance = GlassAppearance(
         adaptiveColorScheme = true, reduceTransparency = reduced,
@@ -58,9 +64,21 @@ internal fun AdaptiveToolbarFixture(dark: Boolean, rtl: Boolean, reduced: Boolea
                             GlasmioIconButton(onClick = { println("WG_TOOLBAR_ACTION primary") }, size = 52.dp) {
                                 Box(Modifier.size(13.dp).background(LocalContentColor.current))
                             }
-                            GlasmioIconButton(onClick = { println("WG_TOOLBAR_ACTION sibling") }, size = 52.dp) {
-                                Box(Modifier.size(13.dp).background(LocalContentColor.current))
-                                Box(Modifier.align(Alignment.BottomCenter).size(8.dp).background(Color(0xff29bb76)))
+                            val anchor: @Composable () -> Unit = {
+                                GlasmioIconButton(onClick = {
+                                    if (menuTone) menu = true else println("WG_TOOLBAR_ACTION sibling")
+                                }, size = 52.dp) {
+                                    Box(Modifier.size(13.dp).background(LocalContentColor.current))
+                                    Box(Modifier.align(Alignment.BottomCenter).size(8.dp).background(Color(0xff29bb76)))
+                                }
+                            }
+                            if (!menuTone) anchor() else GlasmioMenu(
+                                expanded = menu, onExpandedChange = { menu = it }, itemCount = 3,
+                                anchor = anchor, forceBelowAnchor = true,
+                            ) { backdrop, close ->
+                                GlasmioMenuItem("Favorite", { println("WG_TONE_PICK favorite"); close() }, backdrop = backdrop)
+                                GlasmioMenuItem("Duplicate", { println("WG_TONE_PICK duplicate"); close() }, backdrop = backdrop)
+                                GlasmioMenuItem("Delete", { println("WG_TONE_PICK delete"); close() }, backdrop = backdrop)
                             }
                         }
                         GlasmioToolbarActionGroup(Modifier.absoluteOffset(713.dp, 245.dp), style) {

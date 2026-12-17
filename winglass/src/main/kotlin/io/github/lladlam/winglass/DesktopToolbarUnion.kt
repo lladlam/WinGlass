@@ -1,6 +1,7 @@
 // Continuously sampled toolbar action unions, adapted from Glasmio c0c1950 (Apache-2.0).
 package io.github.lladlam.winglass
 
+import androidx.compose.runtime.State
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.getValue
@@ -34,6 +35,7 @@ internal class DesktopToolbarGroup(
     private val members = mutableStateMapOf<Any, Member>()
     private val tracePlatter = java.lang.Boolean.getBoolean("winglass.qa.traceBottomPlatter")
     var host: LayoutCoordinates? = null
+    var adaptiveTone: State<Float>? = null
     var menuTransfer by mutableStateOf<ToolbarMenuTransfer?>(null)
         private set
     fun acquireMenu(transfer: ToolbarMenuTransfer) { menuTransfer = transfer }

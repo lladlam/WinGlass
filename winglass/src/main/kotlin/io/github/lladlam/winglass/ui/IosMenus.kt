@@ -172,6 +172,11 @@ fun GlasmioMenu(
                 traceGroup = traceGroupedForeground, completeKeys = keys)
         }
     }
+    // Like Glasmio's source recipe, retain the presented tone on acquisition, including
+    // an in-flight fraction. Do not retarget it from the menu's overlay or another group.
+    val sourceTone = remember(toolbar, groupPortal, groupedSource?.keys) {
+        if (groupPortal != null && !DisableAdaptiveToolbarMenuForQa) toolbar?.adaptiveTone?.value else null
+    }
     val transfer = remember(groupPortal, groupedSource?.keys) {
         if (groupPortal != null) ToolbarMenuTransfer(checkNotNull(groupedSource).keys, groupPortal) else null
     }
@@ -198,7 +203,7 @@ fun GlasmioMenu(
                     maxWidth = cascadeMetrics?.width ?: 300.dp, padding = if (cascadeMetrics != null) CascadePadding else 6.dp,
                     pane = paneTitle, anchorPortal = (groupPortal ?: activeExternalPortal ?: anchorPortal).takeIf { refracting && stack == null },
                     morphSource = groupedSource?.bounds ?: source,
-                    toolbarOutline = groupedSource?.outline(),
+                    toolbarOutline = groupedSource?.outline()?.copy(adaptiveToneAtAcquisition = sourceTone),
                     toolbarLight = if (groupedSource != null && transfer != null && toolbar != null) {
                         { geometry, dark ->
                             if (!transfer.replacesLive) null else transfer.openingLight.project(geometry) {
@@ -411,3 +416,5 @@ fun GlasmioMenuSwitchItem(
 @Composable
 fun GlasmioMenuSeparator(modifier: Modifier = Modifier) =
     HorizontalDivider(modifier.padding(vertical = 3.dp), color = LocalGlassColors.current.separator)
+
+private val DisableAdaptiveToolbarMenuForQa = java.lang.Boolean.getBoolean("winglass.qa.disableAdaptiveToolbarMenu")

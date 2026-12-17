@@ -6,7 +6,10 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import io.github.lladlam.winglass.glass.LiquidMenuMorphFrame
 
-internal data class ToolbarMenuOutline(val capsules: List<Rect>, val size: Size, val smoothness: Float)
+internal data class ToolbarMenuOutline(
+    val capsules: List<Rect>, val size: Size, val smoothness: Float,
+    val adaptiveToneAtAcquisition: Float? = null,
+)
 
 internal data class DesktopMenuGeometry(
     val frame: LiquidMenuMorphFrame, val origin: Offset, val toolbarOutline: ToolbarMenuOutline? = null,
