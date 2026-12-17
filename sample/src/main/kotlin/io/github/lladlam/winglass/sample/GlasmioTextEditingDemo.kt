@@ -53,7 +53,11 @@ import io.github.lladlam.winglass.ui.GlasmioTextSelectionHost
 import io.github.lladlam.winglass.ui.GlasmioTextSelectionLabels
 
 @Composable
-internal fun GlasmioTextEditingPage(title: String, onBack: () -> Unit) {
+internal fun rememberGlasmioEditingDocument(): MutableState<TextFieldValue> =
+    rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("Hello World")) }
+
+@Composable
+internal fun GlasmioTextEditingPage(title: String, onBack: () -> Unit, document: MutableState<TextFieldValue>) {
     val colors = LocalGlassColors.current
     val scroll = rememberScrollState()
     val edge = rememberGlasmioHeaderScrollEdgeState(scroll)
@@ -68,6 +72,7 @@ internal fun GlasmioTextEditingPage(title: String, onBack: () -> Unit) {
             modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding),
             scroll = scroll,
             fillViewport = true,
+            document = document,
         )
     }
 }
@@ -81,11 +86,12 @@ internal fun GlasmioTextEditingDemo(
     modifier: Modifier = Modifier.fillMaxWidth(),
     scroll: ScrollState = rememberScrollState(),
     fillViewport: Boolean = false,
+    document: MutableState<TextFieldValue> = rememberGlasmioEditingDocument(),
 ) {
     val colors = LocalGlassColors.current
     val clipboard = LocalClipboardManager.current
     val backdrop = LocalBlurBackdrop.current
-    val value = rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("Hello World")) }
+    val value = document
     val extensions = textEditingDemoActions(value, backdrop)
     var commandBounds by remember { mutableStateOf<Rect?>(null) }
     var showMenu by remember { mutableStateOf(false) }
@@ -202,7 +208,7 @@ private fun textEditingDemoActions(value: MutableState<TextFieldValue>, backdrop
                 linkSelection = value.value.selection
                 linkDialogVisible = true
             }),
-            GlasmioCascadingMenuItem("Replace…", "character.cursor.ibeam", children = listOf(
+            GlasmioCascadingMenuItem("Replace…", "character.cursor.ibeam", separatorBefore = true, children = listOf(
                 GlasmioCascadingMenuItem("Hello", onClick = { replace("Hello") }),
                 GlasmioCascadingMenuItem("Welcome", onClick = { replace("Welcome") }),
             )),

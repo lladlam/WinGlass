@@ -16,7 +16,7 @@
 | Menus | 外观 popover、锚点、级联分组、多级 Esc 与按住拖入选择；Linux 已跑 | 外观 Popover 在源明确不变成 Sheet，不应改；精确手势与材质转场需设备对照 |
 | Sheets | 主 Sheet、Action Sheet、最末行、输入保留、拖动档位、窄窗找回尺寸；Linux 实拍 | 原生 IME、系统安全区、多触控无实测 |
 | Typography | 动态类型菜单与完整字级组、实窗验证 AX5 后字号变化和滚动保持 | 桌面字体与 Android 字库等价性未证明 |
-| Text Editing | 编辑画布铺满可用区，滚动与导航绑定同一状态；保留桌面 Edit Menu、文本选择、剪贴板、扩展菜单及放大镜 | Android 原生选择、触控放大镜和 IME 尚需设备；退出重进时的文稿状态尚需与源复核 |
+| Text Editing | 编辑画布铺满可用区，滚动与导航绑定同一状态；保留桌面 Edit Menu、文本选择、剪贴板、扩展菜单及放大镜 | 文稿通过目录共享，返回重进或经目录 Search 打开不清空；Android 原生选择、触控放大镜和 IME 尚需设备 |
 | Messages | 气泡、菜单、图片与反应、复制、二类退场；已验 Linux | 原生贴图不分发；触控、图片与图标的同帧轮廓证据未齐 |
 | Settings | 三组真实偏好、主题／降透明／RTL／导航及材质，持久化重启证据 | Extended Precision 只管中间缓冲，不等于原生 HDR；Draw Metrics 不等于呈现 FPS。 |
 | Liquid Glass | 程序园区背景、独立扩散滑杆、实时材质和拖拉彩蛋；Linux 实拍 | 原画未引入，Windows/Android 输出、鼠标到像素／触控到像素延迟未测 |

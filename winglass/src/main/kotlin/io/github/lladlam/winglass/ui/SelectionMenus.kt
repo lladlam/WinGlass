@@ -243,7 +243,9 @@ private fun DesktopEditOverflowRows(
         Box(Modifier.fillMaxWidth().height(1.dp).background(colors.separator))
         key(itemKey) {
             Column(Modifier.verticalScroll(rememberScrollState())) {
+                val columns = cascadeColumns(current)
                 current.forEachIndexed { index, item ->
+                    if (item.separatorBefore) DesktopCascadeSeparator(columns)
                     Row(Modifier.fillMaxWidth().heightIn(min = 40.dp)
                         .then(desktopKeyboardRow(state.keyboard && state.keyboardIndex == clipboardCount+index && item.enabled))
                         .clickable(enabled && item.enabled, role = Role.Button) {

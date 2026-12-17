@@ -31,6 +31,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
@@ -203,6 +204,8 @@ private data class CatalogSearchAnchor(val window: IntSize, val bounds: Rect) {
         }
     }
     val navigation = remember { PortCatalogNavigation() }
+    // Same sample document regardless of whether Home, Search or another tab opened it.
+    val editingDocument = rememberGlasmioEditingDocument()
     val scrollRegistry = remember { PortScrollRegistry() }
     val headerRegistry = remember { PortHeaderActionRegistry<PortCatalogDestination>() }
     val titleWidths = remember { PortSceneTitleWidths() }
@@ -374,7 +377,7 @@ private data class CatalogSearchAnchor(val window: IntSize, val bounds: Rect) {
                                     ),
                                     // Scaffold outer padding already reserves the measured sidebar once.
                                     LocalGlasmioSidebarInsets provides WindowInsets(0, 0, 0, 0),
-                                ) { PortCatalogPage(page, prefs, ::update, navigation) }
+                                ) { PortCatalogPage(page, prefs, ::update, navigation, editingDocument) }
                             }
                         }
                     }
@@ -625,6 +628,7 @@ private fun portSceneTitle(
     prefs: PortDemoPrefs,
     update: (PortDemoPrefs) -> Unit,
     navigation: PortCatalogNavigation,
+    editingDocument: MutableState<TextFieldValue>,
 ) {
     val open: (String) -> Unit = { navigation.push(it, page) }
     val back: () -> Unit = { navigation.back(page) }
@@ -647,7 +651,7 @@ private fun portSceneTitle(
             }
             "Sheets" -> PortPage("Sheets", back) { PortSheets() }
             "Text Styles and Dynamic Type" -> PortTypography(active, back)
-            "Text Editing" -> GlasmioTextEditingPage(title = active, onBack = back)
+            "Text Editing" -> GlasmioTextEditingPage(title = active, onBack = back, document = editingDocument)
             "Messages" -> PortBoundedPage("Messages", back) { GlasmioMessageBubblesDemo() }
             "Liquid Glass" -> PortBoundedPage(active, back) {
                 GlasmioLiquidGlassDemo(prefs.diffusion) { update(prefs.copy(diffusion = it)) }
