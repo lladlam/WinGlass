@@ -5,6 +5,7 @@ package io.github.lladlam.winglass
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -31,10 +32,14 @@ internal class DesktopMenuAnchorPortal(
     val paintsInOverlay: () -> Boolean,
     private val acceptsKey: (Any) -> Boolean = { true },
     external: Boolean = false,
+    private val traceGroup: Boolean = false,
+    private val completeKeys: Set<Any>? = null,
 ) : AutoCloseable {
     private val trace = external && java.lang.Boolean.getBoolean("winglass.qa.traceExternalForeground")
     private data class Layer(val surface: Surface, val topLeft: Offset)
     private val layers = LinkedHashMap<Any, Layer>()
+    private val ready = mutableStateMapOf<Any, Unit>()
+    fun hasAll(keys: Set<Any>): Boolean = keys.isNotEmpty() && keys.all { it in ready }
 
     fun capture(key: Any, scope: ContentDrawScope, origin: Offset): Boolean {
         val w = scope.size.width.roundToInt()
@@ -50,12 +55,14 @@ internal class DesktopMenuAnchorPortal(
         val canvas = scope.drawContext.canvas
         scope.drawContext.canvas = target.canvas.asComposeCanvas()
         try { scope.drawContent() } finally { scope.drawContext.canvas = canvas }
+        if (key !in ready) ready[key] = Unit
         if (trace) println("EXTERNAL_FOREGROUND_CAPTURE $w $h ${origin.x} ${origin.y}")
         return true
     }
 
     fun draw(scope: DrawScope, source: Rect, frame: LiquidMenuMorphFrame, viewportOrigin: Offset) {
         val lobe = frame.sourceLobe ?: return
+        if (completeKeys != null && !hasAll(completeKeys)) return
         if (frame.sourceOpacity < .004f || source.isEmpty || layers.isEmpty()) return
         val transform = desktopMenuContentTransform(source, lobe, frame.sourceZoom)
         val sx = transform.scale.x
@@ -66,6 +73,7 @@ internal class DesktopMenuAnchorPortal(
             val relative = layer.topLeft - source.topLeft
             val pos = transform.topLeft - viewportOrigin + Offset(relative.x * sx, relative.y * sy)
             val src = layer.surface
+            if (traceGroup) println("GROUP_FOREGROUND_PAINT ${frame.sourceOpacity} ${pos.x} ${pos.y}")
             if (trace) println("EXTERNAL_FOREGROUND_PAINT ${frame.sourceOpacity} ${pos.x} ${pos.y} $sx $sy")
             canvas.save()
             try {
@@ -87,11 +95,27 @@ internal class DesktopMenuAnchorPortal(
         }
     }
 
-    fun release(key: Any) { layers.remove(key)?.surface?.close() }
+    fun release(key: Any) { ready.remove(key); layers.remove(key)?.surface?.close() }
 
     override fun close() {
         layers.values.forEach { it.surface.close() }
         layers.clear()
+        ready.clear()
+    }
+}
+
+/** The grouped portal only captures button content; hover, focus, and glass stay outside it. */
+@Composable
+internal fun Modifier.retainToolbarMenuForeground(group: DesktopToolbarGroup, key: Any): Modifier {
+    val position = remember(group, key) { MenuAnchorPosition() }
+    val transfer = group.menuTransfer?.takeIf { key in it.keys } ?: return this
+    DisposableEffect(transfer.portal, key) { onDispose { transfer.portal.release(key) } }
+    return onGloballyPositioned { position.origin = it.positionInWindow() }.drawWithContent {
+        val origin = position.origin
+        val portal = transfer.portal
+        val retained = origin != null && portal.wantsCapture() && portal.capture(key, this, origin)
+        if (!retained) portal.release(key)
+        if (!retained || !transfer.replacesLive) drawContent()
     }
 }
 

@@ -38,6 +38,7 @@ import io.github.lladlam.winglass.core.LocalGlassColors
 import io.github.lladlam.winglass.drawGlass
 import io.github.lladlam.winglass.glass.render.Backdrop
 
+internal val LocalFusedToolbarMenuGroup = staticCompositionLocalOf<DesktopToolbarGroup?> { null }
 internal val LocalDesktopBottomContact = staticCompositionLocalOf<DesktopToolbarGroup?> { null }
 internal val LocalBottomControlContactMemberActive = staticCompositionLocalOf<() -> Boolean> { { true } }
 
@@ -122,8 +123,10 @@ internal fun DesktopToolbarContactHost(
                     else -> 36.dp.toPx() * (1f - (t / ToolbarDetachProgress).coerceIn(0f, 1f))
                 }
                 val bottomRuns = if (bottom) group.bottomRuns(smoothing) else emptyList()
-                val runs = if (bottom) bottomRuns.map { run -> run.map { it.bounds } } else group.groups(8.dp.toPx())
+                val topRuns = if (bottom) emptyList() else group.keyedGroups(8.dp.toPx())
+                val runs = if (bottom) bottomRuns.map { run -> run.map { it.bounds } } else topRuns.map { run -> run.map { it.bounds } }
                 for ((index, run) in runs.withIndex()) {
+                    if (!bottom && group.hidesMenuMaterial(topRuns[index])) continue
                     val highlight = if (bottom && smoothing > 0f && run.size > 1)
                         strongestToolbarPress(bottomRuns[index], density, colors.isDark) else null
                     if (tracePress && highlight != null && affine == null) println(
@@ -165,6 +168,7 @@ internal fun DesktopToolbarContactHost(
         if (bottom) CompositionLocalProvider(LocalDesktopBottomContact provides group.takeIf { participating }, content = content)
         else CompositionLocalProvider(
             LocalDesktopToolbarGroup provides group.takeIf { participating },
+            LocalFusedToolbarMenuGroup provides group.takeIf { participating && appearance.usesRefraction && separation() < ToolbarDetachProgress },
             LocalDesktopToolbarPulse provides pulse,
             content = content,
         )

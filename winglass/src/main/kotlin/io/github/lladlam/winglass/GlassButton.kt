@@ -179,7 +179,7 @@ internal fun DesktopButtonSurface(
     val buttonContent: @Composable BoxScope.() -> Unit = {
         // Draw after material and before the caption. OpticalGlassSurface clips to [shape].
         Box(Modifier.matchParentSize().drawWithContent {
-            if (enabled) {
+            if (enabled && group?.menuTransfer?.let { member in it.keys && it.replacesLive } != true) {
                 if (hovered) drawRect(Brush.verticalGradient(listOf(
                     if (dark) Color.White.copy(alpha = .09f) else Color.Black.copy(alpha = .055f),
                     Color.Transparent,
@@ -207,7 +207,9 @@ internal fun DesktopButtonSurface(
                         drawLayer(foreground)
                     } else drawContent()
                 } else Modifier
-            Box(Modifier.align(Alignment.Center).then(recording), content = content)
+            val menuRecording = if (group != null && sources == null)
+                Modifier.retainToolbarMenuForeground(group, member) else Modifier
+            Box(Modifier.align(Alignment.Center).then(recording).then(menuRecording), content = content)
         }
     }
     if (group == null) {

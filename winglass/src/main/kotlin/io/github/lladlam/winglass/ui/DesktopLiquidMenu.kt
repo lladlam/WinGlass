@@ -74,6 +74,7 @@ internal fun DesktopLiquidMenu(
     motion: LiquidMenuMorphMotion,
     mounted: MutableState<Boolean>,
     anchorPortal: DesktopMenuAnchorPortal? = null,
+    morphSource: Rect = anchor,
     drag: DesktopMenuDragSession? = LocalDesktopMenuDrag.current,
     rear: MenuStackVisual? = null,
     renderOptics: Boolean = true,
@@ -90,7 +91,7 @@ internal fun DesktopLiquidMenu(
     val diffusion = appearance.resolvedGlassDiffusion
     val fallback = LocalGlassColors.current.elevatedBackground
     val closed by rememberUpdatedState(onClosed)
-    val currentAnchor by rememberUpdatedState(anchor)
+    val currentAnchor by rememberUpdatedState(morphSource)
     if (!visible && !mounted.value) return
 
     DisposableEffect(portal, gaussian) {
@@ -133,7 +134,7 @@ internal fun DesktopLiquidMenu(
     LaunchedEffect(target, corner) {
         if (mounted.value && target != null) motion.animateToTarget(target, corner)
     }
-    LaunchedEffect(anchor) { if (mounted.value) motion.updateSource(anchor) }
+    LaunchedEffect(morphSource) { if (mounted.value) motion.updateSource(morphSource) }
 
     GlasmioOverlay(dismiss = onDismiss.takeIf { visible }, pane = pane) {
         val frame = backdrop.frame

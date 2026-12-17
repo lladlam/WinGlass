@@ -41,6 +41,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import io.github.lladlam.winglass.DesktopMenuAnchorPortal
+import io.github.lladlam.winglass.ToolbarMenuTransfer
+import io.github.lladlam.winglass.glass.LocalFusedToolbarMenuGroup
 import io.github.lladlam.winglass.LocalMenuAnchorPortal
 import io.github.lladlam.winglass.LocalGlassAppearance
 import io.github.lladlam.winglass.glass.LiquidMenuMorphMotion
@@ -153,14 +155,35 @@ fun GlasmioMenu(
         menuAnchorState?.setDragEnabled(anchorOwner, expanded)
         menuAnchorState?.setForegroundPortal(anchorOwner, activeExternalPortal)
     }
+    val toolbar = LocalFusedToolbarMenuGroup.current?.takeIf { liquid && stack == null && originalHost != null && it.backdrop === sceneBackdrop }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val groupedSource = if (expanded || morphing.value) source?.let {
+        toolbar?.menuSource(it, with(density) { 8.dp.toPx() })
+    } else null
+    val traceGroupedForeground = remember { java.lang.Boolean.getBoolean("winglass.qa.traceGroupForeground") }
+    val groupPortal = remember(toolbar, groupedSource?.keys) {
+        groupedSource?.keys?.let { keys ->
+            DesktopMenuAnchorPortal({ isVisible.value || morphing.value },
+                { morphing.value }, acceptsKey = { it in keys },
+                traceGroup = traceGroupedForeground, completeKeys = keys)
+        }
+    }
+    val transfer = remember(groupPortal, groupedSource?.keys) {
+        if (groupPortal != null) ToolbarMenuTransfer(checkNotNull(groupedSource).keys, groupPortal) else null
+    }
+    DisposableEffect(toolbar, groupPortal) { onDispose { groupPortal?.close() } }
+    DisposableEffect(toolbar, transfer) {
+        if (toolbar != null && transfer != null) toolbar.acquireMenu(transfer)
+        onDispose { if (toolbar != null && transfer != null) toolbar.releaseMenu(transfer) }
+    }
     val maxHeight = cascadeMetrics?.height ?: (itemCount.coerceIn(1, 10) * 64 + 20).dp
     val start = alignToAnchorStart || expandFromAnchor == Alignment.Start
     Box(modifier.onGloballyPositioned { bounds = it.boundsInWindow() }) {
         Box(Modifier.graphicsLayer {
-            alpha = if (liquid && stack == null && morphing.value) motion.frame.sourceOpacity else 1f
+            alpha = if (transfer == null && liquid && stack == null && morphing.value) motion.frame.sourceOpacity else 1f
         }) {
             CompositionLocalProvider(
-                LocalMenuAnchorPortal provides anchorPortal.takeIf { stack == null },
+                LocalMenuAnchorPortal provides anchorPortal.takeIf { stack == null && transfer == null },
                 LocalDesktopMenuDrag provides drag,
             ) { anchor() }
         }
@@ -169,7 +192,8 @@ fun GlasmioMenu(
                 DesktopLiquidMenu(expanded, { onExpandedChange(false) }, sceneBackdrop, source,
                     forceBelowAnchor, centerHorizontally, start, maxHeight, onClosed = onMenuClosed, motion = motion, mounted = morphing,
                     maxWidth = cascadeMetrics?.width ?: 300.dp, padding = if (cascadeMetrics != null) CascadePadding else 6.dp,
-                    pane = paneTitle, anchorPortal = (activeExternalPortal ?: anchorPortal).takeIf { refracting && stack == null },
+                    pane = paneTitle, anchorPortal = (groupPortal ?: activeExternalPortal ?: anchorPortal).takeIf { refracting && stack == null },
+                    morphSource = groupedSource?.bounds ?: source,
                     drag = drag, rear = stack, renderOptics = refracting,
                 ) {
                     CompositionLocalProvider(

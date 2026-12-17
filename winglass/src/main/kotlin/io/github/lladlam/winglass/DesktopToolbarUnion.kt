@@ -3,6 +3,9 @@ package io.github.lladlam.winglass
 
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -29,12 +32,33 @@ internal class DesktopToolbarGroup(
     private val members = mutableStateMapOf<Any, Member>()
     private val tracePlatter = java.lang.Boolean.getBoolean("winglass.qa.traceBottomPlatter")
     var host: LayoutCoordinates? = null
+    var menuTransfer by mutableStateOf<ToolbarMenuTransfer?>(null)
+        private set
+    fun acquireMenu(transfer: ToolbarMenuTransfer) { menuTransfer = transfer }
+    fun releaseMenu(transfer: ToolbarMenuTransfer) {
+        if (menuTransfer === transfer) menuTransfer = null
+    }
+    // Follow the same connected runs as the material painter, not everything in the Row.
+    fun menuSource(source: Rect, gap: Float): ToolbarMenuSource? {
+        val root = host?.takeIf { it.isAttached } ?: return null
+        val origin = root.localToWindow(Offset.Zero)
+        if (!origin.isValid()) return null
+        return toolbarMenuSource(keyedGroups(gap), source.translate(-origin))?.let {
+            it.copy(bounds = it.bounds.translate(origin))
+        }
+    }
+    fun keyedGroups(gap: Float) = desktopToolbarKeyedRuns(keyedGeometry(), gap)
+    fun hidesMenuMaterial(run: List<ToolbarMenuMember>): Boolean =
+        menuTransfer?.let { transfer ->
+            transfer.replacesLive && run.map { it.key }.toSet() == transfer.keys
+        } == true
+
     fun place(
         key: Any, coordinates: LayoutCoordinates, livePress: () -> Float, active: () -> Boolean = { true },
         press: () -> ToolbarContactPress? = { null }, visualScale: () -> Float = { 1f },
     ) { members[key] = Member(coordinates, livePress, active, press, visualScale) }
     fun release(key: Any) { members.remove(key) }
-    fun clear() { members.clear(); host = null; bottomLens?.clear() }
+    fun clear() { members.clear(); host = null; menuTransfer = null; bottomLens?.clear() }
 
     fun bottomRuns(reach: Float): List<List<ToolbarContactFrame>> {
         val root = host?.takeIf { it.isAttached } ?: return emptyList()
@@ -77,17 +101,15 @@ internal class DesktopToolbarGroup(
         return bottomRuns(px).any { run -> run.size > 1 && run.any { it.key == key } }
     }
 
-    fun groups(gap: Float) = desktopToolbarRuns(geometry(), gap)
-
-    fun geometry(): List<Rect> {
+    private fun keyedGeometry(): List<ToolbarMenuMember> {
         val root = host?.takeIf { it.isAttached } ?: return emptyList()
         val origin = root.localToWindow(Offset.Zero)
-        val bounds = members.values.mapNotNull { member ->
+        val bounds = members.entries.mapNotNull { (key, member) ->
             if (!member.active()) return@mapNotNull null
             // Subscribe the group draw to members' layer animation, even when layout does not remeasure.
             member.livePress()
             val coord = member.coords
-            if (!coord.isAttached) return@mapNotNull null
+            if (!coord.isAttached || root.findRootCoordinates() !== coord.findRootCoordinates()) return@mapNotNull null
             // Use window-space transforms for a moving graphics layer; map all four corners.
             val w = coord.size.width.toFloat()
             val h = coord.size.height.toFloat()
@@ -95,19 +117,45 @@ internal class DesktopToolbarGroup(
                 .map { coord.localToWindow(it) - origin }
             if (points.any { !it.isValid() }) null else Rect(
                 points.minOf { it.x }, points.minOf { it.y }, points.maxOf { it.x }, points.maxOf { it.y },
-            ).takeUnless { it.isEmpty }
-        }.sortedBy { it.left }
+            ).takeUnless { it.isEmpty }?.let { ToolbarMenuMember(key, it) }
+        }.sortedBy { it.bounds.left }
         return bounds
     }
 }
 
-internal fun desktopToolbarRuns(bounds: List<Rect>, gap: Float): List<List<Rect>> = buildList {
-    var run = mutableListOf<Rect>()
-    for (item in bounds.sortedBy { it.left }) {
-        val last = run.lastOrNull()
+internal data class ToolbarMenuMember(val key: Any, val bounds: Rect)
+internal data class ToolbarMenuSource(val keys: Set<Any>, val bounds: Rect)
+internal data class ToolbarMenuTransfer(val keys: Set<Any>, val portal: DesktopMenuAnchorPortal) {
+    val replacesLive: Boolean get() = portal.paintsInOverlay() && portal.hasAll(keys)
+}
+
+internal fun toolbarMenuSource(runs: List<List<ToolbarMenuMember>>, source: Rect): ToolbarMenuSource? {
+    if (source.isEmpty) return null
+    // Pick the actual trigger by greatest overlap before checking its group; never select a
+    // nearby fused run just because the anchor overlaps a sliver of its edge.
+    val winner = runs.flatten().mapNotNull { member ->
+        val overlap = member.bounds.intersect(source)
+        if (overlap.isEmpty) null else member.key to overlap.width * overlap.height
+    }.maxByOrNull { it.second }?.first ?: return null
+    val run = runs.first { group -> group.any { it.key == winner } }.takeIf { it.size > 1 } ?: return null
+    return ToolbarMenuSource(run.map { it.key }.toSet(), Rect(
+        run.minOf { it.bounds.left }, run.minOf { it.bounds.top },
+        run.maxOf { it.bounds.right }, run.maxOf { it.bounds.bottom },
+    ))
+}
+
+internal fun desktopToolbarRuns(bounds: List<Rect>, gap: Float): List<List<Rect>> =
+    desktopToolbarKeyedRuns(bounds.mapIndexed { i, bounds -> ToolbarMenuMember(i, bounds) }, gap)
+        .map { run -> run.map { it.bounds } }
+
+private fun desktopToolbarKeyedRuns(bounds: List<ToolbarMenuMember>, gap: Float): List<List<ToolbarMenuMember>> = buildList {
+    var run = mutableListOf<ToolbarMenuMember>()
+    for (item in bounds.sortedBy { it.bounds.left }) {
+        val last = run.lastOrNull()?.bounds
+        val b = item.bounds
         val compatible = last != null && run.size < MaxToolbarCapsules &&
-            abs(item.left - last.right - gap) <= gap.coerceAtLeast(2f) &&
-            abs(item.center.y - last.center.y) <= 3f && abs(item.height - last.height) <= 4f
+            abs(b.left - last.right - gap) <= gap.coerceAtLeast(2f) &&
+            abs(b.center.y - last.center.y) <= 3f && abs(b.height - last.height) <= 4f
         if (!compatible && run.isNotEmpty()) {
             add(run)
             run = mutableListOf()
