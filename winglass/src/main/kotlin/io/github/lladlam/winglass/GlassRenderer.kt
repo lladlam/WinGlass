@@ -2,8 +2,10 @@ package io.github.lladlam.winglass
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.colorspace.ColorSpaces
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.skiaCanvas
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.findRootCoordinates
@@ -188,9 +190,16 @@ internal fun DrawScope.drawGlass(
                 paint.shader = shader
                 val inset = if (native != null && allowOuterStroke) 1.5.dp.toPx() else 0f
                 val bounds = toolbar?.paintBounds ?: menu?.paintBounds
-                drawContext.canvas.skiaCanvas.drawRect(
-                    if (bounds == null) Rect.makeLTRB(-inset, -inset, size.width + inset, size.height + inset)
-                    else Rect.makeLTRB(bounds.left, bounds.top, bounds.right, bounds.bottom), paint)
+                val rect = if (bounds == null) Rect.makeLTRB(-inset, -inset, size.width + inset, size.height + inset)
+                    else Rect.makeLTRB(bounds.left, bounds.top, bounds.right, bounds.bottom)
+                val sparse = toolbar?.sparsePaintBounds(density).orEmpty()
+                if (sparse.isEmpty()) drawContext.canvas.skiaCanvas.drawRect(rect, paint)
+                else {
+                    // Winding fill unions the rectangular support; draw the
+                    // material only once, even where two support bands overlap.
+                    val support = Path().apply { sparse.forEach { addRect(it) } }
+                    clipPath(support) { drawContext.canvas.skiaCanvas.drawRect(rect, paint) }
+                }
             }
         }
     }

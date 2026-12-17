@@ -46,7 +46,7 @@ internal class DesktopReactionBalloon(
 ) : DesktopMaterialUnionShape {
     override fun opticalUnion(density: Density): DesktopToolbarUnion? {
         val all = geometry.capsules(density)
-        return if (all.isEmpty()) null else DesktopToolbarUnion(all, geometry.smoothness * density.density)
+        return if (all.isEmpty()) null else DesktopToolbarUnion(all, geometry.smoothness * density.density, sparsePaint = true)
     }
 
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {

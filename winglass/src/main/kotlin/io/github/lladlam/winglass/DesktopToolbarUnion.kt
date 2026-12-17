@@ -256,6 +256,7 @@ internal data class DesktopToolbarUnion(
     val capsules: List<Rect>, val smoothness: Float,
     val press: ToolbarSharedPress? = null,
     val affine: DesktopToolbarAffine? = null,
+    val sparsePaint: Boolean = false,
 ) {
     init { require(capsules.isNotEmpty() && capsules.size <= MaxToolbarCapsules) }
     val paintBounds = Rect(capsules.minOf { it.left }, capsules.minOf { it.top }, capsules.maxOf { it.right },
@@ -263,6 +264,18 @@ internal data class DesktopToolbarUnion(
         // The SDF support is transformed but the physical edge band is not.
         val contact = bounds.inflate(smoothness * .25f)
         (affine?.bounds(contact) ?: contact).inflate(3f)
+    }
+
+    /** Upper bound on where the union could leave a nonzero edge fragment.
+     * Each pairwise CASDF operation lowers min(a,b) by at most k/4. Beyond
+     * that possible cumulative reach, give the outward stroke its physical
+     * width plus two device pixels for AA and clip quantization.
+     */
+    fun sparsePaintBounds(density: Float): List<Rect> {
+        if (!sparsePaint || affine != null || capsules.size < 2 ||
+            !density.isFinite() || density <= 0f) return emptyList()
+        val outset = smoothness * (capsules.size - 1) * .25f + .533334f * density + 2f
+        return capsules.map { it.inflate(outset).intersect(paintBounds) }
     }
 }
 
