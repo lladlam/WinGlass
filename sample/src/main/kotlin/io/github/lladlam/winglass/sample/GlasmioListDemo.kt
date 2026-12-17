@@ -17,13 +17,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.BlurEffect
-import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
@@ -146,7 +142,7 @@ internal fun GlasmioListDemo(onBack: () -> Unit) {
                         contentPadding = scrollPadding,
                     ) {
                         item(key = "large-title", span = { GridItemSpan(maxLineSpan) }) {
-                            ListsLargeTitle(collapse)
+                            PortSampleLargeTitle("Lists", collapse)
                         }
                         items(entries, key = { it }) { index ->
                             GlasmioCard(Modifier.fillMaxWidth().height(120.dp)) {
@@ -158,7 +154,7 @@ internal fun GlasmioListDemo(onBack: () -> Unit) {
                     LazyColumn(state = listState, modifier = Modifier.fillMaxSize().portObservedScroll(owner),
                         flingBehavior = rememberGlasmioFlingBehavior(),
                         contentPadding = scrollPadding, verticalArrangement = Arrangement.spacedBy(IosCardGroupSpacing)) {
-                        item(key = "large-title") { ListsLargeTitle(collapse) }
+                        item(key = "large-title") { PortSampleLargeTitle("Lists", collapse) }
                         item("reorderable") {
                             GlasmioReorderableGroup(reordered, { reordered = it }, "Reorder", "Move up", "Move down") {
                                 Text(it, style = IosTypography.body, modifier = Modifier.weight(1f))
@@ -232,22 +228,4 @@ internal fun GlasmioListDemo(onBack: () -> Unit) {
             }
         }
     }
-}
-
-@Composable
-private fun ListsLargeTitle(collapse: State<Float>) {
-    val pivotX = if (LocalLayoutDirection.current == LayoutDirection.Rtl) 1f else 0f
-    Text(
-        "Lists", style = IosTypography.largeTitle, fontWeight = FontWeight.Bold,
-        modifier = Modifier.fillMaxWidth().graphicsLayer {
-            val amount = collapse.value.coerceIn(0f, 1f)
-            alpha = 1f - amount
-            scaleX = 1f - .04f * amount
-            scaleY = scaleX
-            transformOrigin = TransformOrigin(pivotX, .5f)
-            val radius = 6.dp.toPx() * amount
-            clip = radius >= .5f
-            renderEffect = if (clip) BlurEffect(radius, radius) else null
-        }.offset(y = (-10).dp).padding(horizontal = 4.dp, vertical = 6.dp),
-    )
 }

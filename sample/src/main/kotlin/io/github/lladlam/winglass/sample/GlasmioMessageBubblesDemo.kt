@@ -3,6 +3,7 @@ package io.github.lladlam.winglass.sample
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,6 +14,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -51,6 +54,9 @@ import io.github.lladlam.winglass.core.IosTypography
 import io.github.lladlam.winglass.core.LocalGlassColors
 import io.github.lladlam.winglass.icons.SfIcon
 import io.github.lladlam.winglass.scaffold.rememberGlasmioFlingBehavior
+import io.github.lladlam.winglass.scaffold.GlasmioPinnedPage
+import io.github.lladlam.winglass.scaffold.rememberGlasmioHeaderCollapseState
+import io.github.lladlam.winglass.scaffold.rememberGlasmioHeaderScrollEdgeState
 import io.github.lladlam.winglass.ui.GlasmioAlertButtonRole
 import io.github.lladlam.winglass.ui.GlasmioAlertButtonSpec
 import io.github.lladlam.winglass.ui.GlasmioAlertDialog
@@ -92,10 +98,37 @@ private val MessageReactions = listOf(
     GlasmioMessageReaction("star", "Star", "🌟"),
 )
 
+@Composable
+internal fun GlasmioMessagesPage(onBack: () -> Unit) {
+    val listState = rememberLazyListState()
+    val collapse = rememberGlasmioHeaderCollapseState(listState)
+    val edge = rememberGlasmioHeaderScrollEdgeState(listState)
+    GlasmioPinnedPage(
+        title = "Messages",
+        scrollBarState = listState,
+        onNavigateBack = onBack,
+        collapseProgressProvider = { collapse.value },
+        topBarBlurProgressProvider = { edge.value },
+    ) { padding ->
+        GlasmioMessageBubblesDemo(
+            modifier = Modifier.consumeWindowInsets(padding),
+            listState = listState,
+            contentPadding = padding,
+            header = { PortSampleLargeTitle("Messages", collapse) },
+        )
+    }
+}
+
 /** MessageBubblesDemo from Glasmio c0c1950 (Apache-2.0); emoji use the desktop font. */
 @Suppress("DEPRECATION")
 @Composable
-internal fun GlasmioMessageBubblesDemo(modifier: Modifier = Modifier, testArtwork: Boolean = false) {
+internal fun GlasmioMessageBubblesDemo(
+    modifier: Modifier = Modifier,
+    testArtwork: Boolean = false,
+    listState: LazyListState = rememberLazyListState(),
+    contentPadding: PaddingValues = PaddingValues(horizontal = 22.dp, vertical = 8.dp),
+    header: (@Composable () -> Unit)? = null,
+) {
     val clipboard = LocalClipboardManager.current
     val messages = remember { mutableStateListOf<DemoMessage>().apply { addAll(initialMessages()) } }
     val customReactions = remember { mutableStateMapOf<Int, GlasmioMessageReaction>() }
@@ -121,14 +154,14 @@ internal fun GlasmioMessageBubblesDemo(modifier: Modifier = Modifier, testArtwor
     }
 
     // The message page owns scroll; Key keeps reaction/menu state bound to its message.
-    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     LazyColumn(
         modifier.fillMaxSize().portObservedScroll(listState).testTag("message-bubbles-demo"),
         state = listState,
-        contentPadding = PaddingValues(horizontal = 22.dp, vertical = 8.dp),
+        contentPadding = contentPadding,
         verticalArrangement = Arrangement.spacedBy(8.dp),
         flingBehavior = rememberGlasmioFlingBehavior(),
     ) {
+        if (header != null) item(key = "messages-large-title") { header() }
         itemsIndexed(messages, key = { _, message -> message.id }) { index, message ->
             val showTail = messages.getOrNull(index + 1)?.outgoing != message.outgoing
             val actions = buildList {
