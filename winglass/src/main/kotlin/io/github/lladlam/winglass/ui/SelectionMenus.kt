@@ -295,7 +295,9 @@ internal fun DesktopSelectionMenuProvider(
                     (current ?: retained.last)?.let { menu ->
                         if (menu.bounds.isFinite) GlasmioTextSelectionMenu(
                             menu.bounds, menu.actions, { state.status = ContextMenuState.Status.Closed },
-                            additionalItems = currentExtras, labels = currentLabels, backdrop = currentBackdrop,
+                            additionalItems = currentExtras.closeTextEditingLeaves {
+                                state.status = ContextMenuState.Status.Closed
+                            }, labels = currentLabels, backdrop = currentBackdrop,
                             expanded = current != null, onClosed = { if (state.status == ContextMenuState.Status.Closed) retained.last = null },
                         )
                     }
@@ -304,6 +306,14 @@ internal fun DesktopSelectionMenuProvider(
         }
     }
     CompositionLocalProvider(LocalContextMenuRepresentation provides representation) { Box(modifier) { content() } }
+}
+
+/** Close the owning provider before running a terminal action (which may open another surface). */
+internal fun List<GlasmioCascadingMenuItem>.closeTextEditingLeaves(
+    close: () -> Unit,
+): List<GlasmioCascadingMenuItem> = map { item ->
+    if (item.children.isNotEmpty()) item.copy(children = item.children.closeTextEditingLeaves(close))
+    else item.copy(onClick = item.onClick?.let { execute -> { close(); execute() } })
 }
 
 private class DesktopEditRetention(var last: DesktopEditPresentation? = null)

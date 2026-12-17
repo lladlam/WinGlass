@@ -1,6 +1,18 @@
 package io.github.lladlam.winglass.sample
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
+import io.github.lladlam.winglass.core.IosTypography
+import io.github.lladlam.winglass.ui.GlasmioCascadingMenuItem
+import io.github.lladlam.winglass.ui.GlasmioTextSelectionHost
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -13,7 +25,7 @@ import io.github.lladlam.winglass.WinGlassTheme
 import io.github.lladlam.winglass.core.LocalGlassColors
 
 @Composable
-internal fun EditingFixture(dark: Boolean) {
+internal fun EditingFixture(dark: Boolean, legacyContext: Boolean = false) {
     WinGlassTheme(dark = dark) {
         val colors = LocalGlassColors.current
         GlassBackdropHost(
@@ -22,10 +34,35 @@ internal fun EditingFixture(dark: Boolean) {
             overlayContent = {
                 Column(Modifier.fillMaxSize().padding(60.dp)) {
                     Text("Desktop editing", color = colors.content)
-                    GlasmioTextEditingDemo()
+                    if (legacyContext) LegacyEditingContextFixture() else GlasmioTextEditingDemo()
                     Text("Click here to dismiss", color = colors.content)
                 }
             },
         )
     }
+}
+
+/** Drives Foundation's right-click provider, not GlasmioEditableText's pointer toolbar. */
+@Composable
+private fun LegacyEditingContextFixture() {
+    var value by remember { mutableStateOf(TextFieldValue("Alpha Bravo")) }
+    var actions by remember { mutableStateOf(0) }
+    val colors = LocalGlassColors.current
+    GlasmioTextSelectionHost(labels = io.github.lladlam.winglass.ui.GlasmioTextSelectionLabels(),
+        additionalItems = listOf(GlasmioCascadingMenuItem("Case Tools", children = listOf(
+            GlasmioCascadingMenuItem("Make Capitals", onClick = {
+                val selection = value.selection
+                if (!selection.collapsed) {
+                    val upper = value.text.substring(selection.min, selection.max).uppercase()
+                    value = TextFieldValue(value.text.replaceRange(selection.min, selection.max, upper),
+                        selection = TextRange(selection.min + upper.length))
+                    actions++
+                }
+            }),
+        ))),
+    ) {
+        BasicTextField(value, { value = it }, Modifier.fillMaxWidth().height(200.dp),
+            textStyle = IosTypography.body.copy(color = colors.content))
+    }
+    Text("Applied ${actions}", color = colors.content)
 }
