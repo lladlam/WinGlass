@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.progressSemantics
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -23,6 +24,8 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -76,9 +79,13 @@ fun GlasmioVolumeSlider(
     var dragValue by remember(enabled) { mutableFloatStateOf(currentValue) }
     var focused by remember { mutableStateOf(false) }
     val displayedValue = if (dragging) dragValue else currentValue
+    val keyboard = remember(enabled) { UnitSliderKeyboardCursor(displayedValue, snapsToDiffusionDefault = false) }
+    val focus = remember { FocusRequester() }
+    SideEffect { keyboard.sync(displayedValue) }
     val updateValue by rememberUpdatedState<(Float) -> Boolean> { requested ->
         val next = requested.coerceIn(0f, 1f)
         val previous = if (dragging) dragValue else currentValue
+        keyboard.sync(next)
         if (next == previous) {
             false
         } else {
@@ -113,10 +120,17 @@ fun GlasmioVolumeSlider(
             }
             .onKeyEvent { event ->
                 if (!currentEnabled || event.type != KeyEventType.KeyDown) return@onKeyEvent false
-                val next = volumeKeyTarget(displayedValue, ltr, event.key) ?: return@onKeyEvent false
-                if (updateValue(next)) currentOnValueChangeFinished?.invoke()
+                // Several KeyDowns may be dispatched before a new value is composed.
+                val previous = keyboard.value
+                val next = keyboard.advance(ltr, event.key) ?: return@onKeyEvent false
+                if (next != previous) {
+                    if (dragging) dragValue = next
+                    currentOnValueChange(next)
+                    currentOnValueChangeFinished?.invoke()
+                }
                 true
             }
+            .focusRequester(focus)
             .onFocusChanged { focused = it.isFocused }
             .focusable(enabled = enabled)
             .pointerInput(enabled, ltr) {
@@ -130,11 +144,13 @@ fun GlasmioVolumeSlider(
                         awaitHorizontalControlGesture(
                             down,
                             onTap = { up ->
+                                focus.requestFocus()
                                 updateFromPosition(up.position.x)
                                 currentOnValueChangeFinished?.invoke()
                             },
                             onDrag = { _, position, _ ->
                                 if (!dragging) {
+                                    focus.requestFocus()
                                     dragValue = currentValue
                                     dragging = true
                                 }
@@ -199,12 +215,19 @@ internal fun volumeSymbol(value: Float): String = when {
     else -> "speaker.wave.3.fill"
 }
 
-internal fun volumeKeyTarget(value: Float, ltr: Boolean, key: Key): Float? = when (key) {
-    Key.DirectionLeft -> value + if (ltr) -0.05f else 0.05f
-    Key.DirectionRight -> value + if (ltr) 0.05f else -0.05f
-    Key.DirectionUp -> value + 0.05f
-    Key.DirectionDown -> value - 0.05f
-    Key.MoveHome -> 0f
-    Key.MoveEnd -> 1f
-    else -> null
-}?.coerceIn(0f, 1f)
+internal fun volumeKeyTarget(value: Float, ltr: Boolean, key: Key): Float? {
+    val step = when (key) {
+        Key.DirectionLeft -> if (ltr) -5 else 5
+        Key.DirectionRight -> if (ltr) 5 else -5
+        Key.DirectionUp -> 5
+        Key.DirectionDown -> -5
+        Key.MoveHome -> return 0f
+        Key.MoveEnd -> return 1f
+        else -> return null
+    }
+    // Exact percent stops should display as such (five steps down from 100 is 75,
+    // not 74.99999). Keep continuous pointer-set starting values off that grid.
+    val percent = kotlin.math.round(value * 100).toInt()
+    return (if (value == percent / 100f) (percent + step) / 100f else value + step / 100f)
+        .coerceIn(0f, 1f)
+}

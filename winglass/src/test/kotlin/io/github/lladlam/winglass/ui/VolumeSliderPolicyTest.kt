@@ -27,6 +27,22 @@ class VolumeSliderPolicyTest {
         assertNull(volumeKeyTarget(.5f, true, Key.Tab))
     }
 
+    @Test fun burstAndReversalRetainExactPercentStopsInBothDirections() {
+        for (ltr in listOf(true, false)) {
+            val c = UnitSliderKeyboardCursor(1f, snapsToDiffusionDefault = false)
+            val down = if (ltr) Key.DirectionLeft else Key.DirectionRight
+            val up = if (ltr) Key.DirectionRight else Key.DirectionLeft
+            repeat(5) { c.advance(ltr, down) }
+            assertEquals(.75f, c.value)
+            assertEquals(75, (c.value * 100).toInt())
+            repeat(3) { c.advance(ltr, up) }
+            repeat(3) { c.advance(ltr, down) }
+            assertEquals(.75f, c.value)
+            c.sync(.463f)
+            assertEquals(.513f, c.advance(ltr, up)!!, .000001f)
+        }
+    }
+
     @Test fun speakerBandBoundariesMatchUpstream() {
         assertEquals("speaker.slash.fill", volumeSymbol(0f))
         assertEquals("speaker.wave.1.fill", volumeSymbol(.01f))
