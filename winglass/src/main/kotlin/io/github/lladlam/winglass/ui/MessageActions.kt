@@ -1,5 +1,6 @@
 package io.github.lladlam.winglass.ui
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -48,6 +49,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.shadow.Shadow
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
@@ -336,15 +340,17 @@ private fun DesktopReactionPicker(
                 shape = DesktopReactionBalloon(geometry, bridges, pillHeight),
             ) {}
         }
+        val reactionsScroll = rememberScrollState()
         Row(
             Modifier.fillMaxWidth().height(pillHeight.dp).blockOutsideTap()
+                .desktopReactionWheel(reactionsScroll, expanded)
                 .graphicsLayer {
                     alpha = p(MessageContextMotion.Channel.Content).coerceIn(0f, 1f)
                     val radius = (3f * (1f - alpha)).dp.toPx()
                     clip = radius >= .5f
                     renderEffect = if (clip) BlurEffect(radius, radius, TileMode.Decal) else null
                 }
-                .horizontalScroll(rememberScrollState()).padding(horizontal = (10.12f * pickerScale).dp),
+                .horizontalScroll(reactionsScroll).padding(horizontal = (10.12f * pickerScale).dp),
             horizontalArrangement = Arrangement.spacedBy((5f * pickerScale).dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -398,3 +404,30 @@ private fun DesktopReactionPicker(
         }
     }
 }
+
+
+/** A vertical mouse notch advances the clipped strip toward its logical end.
+ * Native horizontal swipes/wheels retain Compose Foundation's normal behavior.
+ */
+internal fun desktopReactionWheelDelta(delta: Offset, stepPx: Float): Float =
+    if (!delta.x.isFinite() || delta.x != 0f || !delta.y.isFinite() ||
+        !stepPx.isFinite() || stepPx <= 0f) 0f
+    else delta.y.coerceIn(-3f, 3f) * stepPx
+
+private fun Modifier.desktopReactionWheel(state: ScrollState, expanded: Boolean): Modifier =
+    if (!expanded) this else pointerInput(state) {
+        awaitPointerEventScope {
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Final)
+                if (event.type != PointerEventType.Scroll || event.changes.any { it.isConsumed } ||
+                    state.maxValue <= 0 || state.maxValue == Int.MAX_VALUE || state.isScrollInProgress
+                ) continue
+                val delta = event.changes.fold(Offset.Zero) { sum, change -> sum + change.scrollDelta }
+                val step = desktopReactionWheelDelta(delta, 38.dp.toPx())
+                if (step == 0f) continue
+                // This belongs to the overlay, even at either end of its lane.
+                state.dispatchRawDelta(step)
+                event.changes.forEach { it.consume() }
+            }
+        }
+    }
