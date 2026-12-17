@@ -154,8 +154,9 @@ internal fun Modifier.glasmioHeaderMenuAnchor(
     state: GlasmioMenuAnchorState,
     foregroundOwner: Any,
     onOpenMenu: () -> Unit,
+    pressChanged: (androidx.compose.ui.geometry.Offset?) -> Unit,
 ): Modifier = then(GlasmioMenuAnchorElement(state, foregroundOwner))
-    .desktopMenuAnchorGesture(state.dragSession, onOpenMenu, true)
+    .desktopMenuAnchorGesture(state.dragSession, onOpenMenu, true, pressChanged)
 
 private data class GlasmioMenuAnchorElement(val state: GlasmioMenuAnchorState, val foregroundOwner: Any? = null) :
     ModifierNodeElement<GlasmioMenuAnchorNode>() {

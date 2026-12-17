@@ -51,6 +51,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -67,6 +68,11 @@ import androidx.compose.ui.unit.dp
 import io.github.lladlam.winglass.core.GlassColors
 import io.github.lladlam.winglass.core.IosTypography
 import io.github.lladlam.winglass.core.IosPageHorizontalPadding
+import io.github.lladlam.winglass.DesktopButtonMotion
+import io.github.lladlam.winglass.DesktopButtonPressOwner
+import io.github.lladlam.winglass.desktopButtonSpring
+import io.github.lladlam.winglass.desktopButtonTransform
+import io.github.lladlam.winglass.core.LocalGlassAppearance
 import io.github.lladlam.winglass.core.LocalGlassColors
 import io.github.lladlam.winglass.glass.ConvexCapsule
 import io.github.lladlam.winglass.glass.GlasmioBackdropHost
@@ -516,9 +522,20 @@ private fun HeaderGroups(groups: List<GlasmioHeaderGroup>, interactive: Boolean 
                         val enabled = interactive && action.enabled
                         val ownsMenuGesture = action.menuAnchor != null && enabled && longClick != null
                         val foregroundOwner = remember(action.menuAnchor) { Any() }
+                        val scope = rememberCoroutineScope()
+                        val press = remember(foregroundOwner, scope) { DesktopButtonMotion(scope) }
+                        val refracts = LocalGlassAppearance.current.usesRefraction
+                        LaunchedEffect(refracts, ownsMenuGesture) {
+                            if (!refracts || !ownsMenuGesture) press.cancel()
+                        }
                         val target = action.menuAnchor?.takeIf { enabled }?.let { anchor ->
                             if (ownsMenuGesture && longClick != null)
-                                Modifier.glasmioHeaderMenuAnchor(anchor, foregroundOwner, longClick)
+                                Modifier.glasmioHeaderMenuAnchor(anchor, foregroundOwner, longClick) { point ->
+                                    if (point == null) press.up(DesktopButtonPressOwner.Pointer,
+                                        desktopButtonSpring(false, false, 40f))
+                                    else if (refracts) press.down(DesktopButtonPressOwner.Pointer, point,
+                                        desktopButtonSpring(true, false, 40f))
+                                }
                             else Modifier.glasmioMenuAnchor(anchor)
                         } ?: Modifier
                         Box(
@@ -533,7 +550,14 @@ private fun HeaderGroups(groups: List<GlasmioHeaderGroup>, interactive: Boolean 
                         ) {
                             val anchor = action.menuAnchor
                             if (ownsMenuGesture && anchor != null) {
-                                Box(Modifier.retainExternalMenuAnchorForeground(anchor, foregroundOwner)) { action.content() }
+                                Box(Modifier.graphicsLayer {
+                                    val side = 40.dp.toPx()
+                                    val pose = desktopButtonTransform(androidx.compose.ui.geometry.Size(side, side),
+                                        density, if (refracts) press.pressProgress else 0f,
+                                        androidx.compose.ui.geometry.Offset.Zero, false)
+                                    scaleX = pose.scaleX
+                                    scaleY = pose.scaleY
+                                }.retainExternalMenuAnchorForeground(anchor, foregroundOwner)) { action.content() }
                             } else action.content()
                         }
                     }

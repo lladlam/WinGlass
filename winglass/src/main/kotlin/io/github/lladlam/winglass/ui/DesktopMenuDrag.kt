@@ -233,8 +233,10 @@ internal fun Modifier.desktopMenuAnchorGesture(
     selection: DesktopMenuDragSession,
     onOpenMenu: () -> Unit,
     mouseLongPress: Boolean,
+    pressChanged: ((Offset?) -> Unit)? = null,
 ): Modifier {
     val open by rememberUpdatedState(onOpenMenu)
+    val press by rememberUpdatedState(pressChanged)
     val anchor = remember { AnchorGestureCoordinates() }
     return onGloballyPositioned { anchor.layout = it }.onPreviewKeyEvent { event ->
         if (event.type == KeyEventType.KeyDown &&
@@ -254,43 +256,48 @@ internal fun Modifier.desktopMenuAnchorGesture(
             }
             if (!supported) return@awaitEachGesture
             val origin = anchor.resolve(down.position) ?: return@awaitEachGesture
-            var hold = origin
-            val interrupted = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis - 1L) {
-                while (true) {
-                    val event = awaitPointerEvent(PointerEventPass.Final)
-                    val pointer = event.changes.firstOrNull { it.id == down.id } ?: break
-                    if (!pointer.pressed || event.changes.any { it.id != down.id && it.pressed }) break
-                    // Child buttons are allowed to consume DOWN; another gesture
-                    // consuming a later MOVE (e.g. a scroll) wins over the hold.
-                    if (pointer.previousPressed && pointer.isConsumed) break
-                    hold = anchor.resolve(pointer.position) ?: break
-                    if ((hold - origin).getDistance() > viewConfiguration.touchSlop) break
-                }
-                true
-            } ?: false
-            if (interrupted) return@awaitEachGesture
-            val token = Any()
-            if (!selection.acquire(token, opening = true, origin = hold)) return@awaitEachGesture
-            var dragging = false
+            press?.invoke(down.position)
             try {
-                open()
-                while (true) {
-                    val event = awaitPointerEvent(PointerEventPass.Initial)
-                    val pointer = event.changes.firstOrNull { it.id == down.id } ?: break
-                    if (pointer.isConsumed || event.changes.any { it.id != down.id && it.pressed }) break
-                    val point = anchor.resolve(pointer.position) ?: break
-                    pointer.consume()
-                    if (!pointer.pressed) {
-                        if (dragging) selection.finish(token, point)
-                        break
+                var hold = origin
+                val interrupted = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis - 1L) {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Final)
+                        val pointer = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!pointer.pressed || event.changes.any { it.id != down.id && it.pressed }) break
+                        // Child buttons are allowed to consume DOWN; another gesture
+                        // consuming a later MOVE (e.g. a scroll) wins over the hold.
+                        if (pointer.previousPressed && pointer.isConsumed) break
+                        hold = anchor.resolve(pointer.position) ?: break
+                        if ((hold - origin).getDistance() > viewConfiguration.touchSlop) break
                     }
-                    if (dragging || (point - hold).getDistance() >= dragThreshold) {
-                        dragging = true
-                        selection.move(token, point, dragThreshold)
+                    true
+                } ?: false
+                if (interrupted) return@awaitEachGesture
+                val token = Any()
+                if (!selection.acquire(token, opening = true, origin = hold)) return@awaitEachGesture
+                var dragging = false
+                try {
+                    open()
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val pointer = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (pointer.isConsumed || event.changes.any { it.id != down.id && it.pressed }) break
+                        val point = anchor.resolve(pointer.position) ?: break
+                        pointer.consume()
+                        if (!pointer.pressed) {
+                            if (dragging) selection.finish(token, point)
+                            break
+                        }
+                        if (dragging || (point - hold).getDistance() >= dragThreshold) {
+                            dragging = true
+                            selection.move(token, point, dragThreshold)
+                        }
                     }
+                } finally {
+                    selection.finish(token)
                 }
             } finally {
-                selection.finish(token)
+                press?.invoke(null)
             }
         }
     }

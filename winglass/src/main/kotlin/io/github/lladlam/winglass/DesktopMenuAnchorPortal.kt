@@ -18,7 +18,6 @@ import androidx.compose.ui.graphics.skiaCanvas
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import io.github.lladlam.winglass.glass.GlasmioMenuAnchorState
-import androidx.compose.ui.layout.positionInWindow
 import io.github.lladlam.winglass.glass.LiquidMenuMorphFrame
 import org.jetbrains.skia.FilterTileMode
 import org.jetbrains.skia.ImageFilter
@@ -87,7 +86,7 @@ internal class DesktopMenuAnchorPortal(
             if (actualX < .001f || actualY < .001f) continue
             val src = layer.surface
             if (traceGroup) println("GROUP_FOREGROUND_PAINT ${frame.sourceOpacity} ${pos.x} ${pos.y} $actualX $actualY")
-            if (trace) println("EXTERNAL_FOREGROUND_PAINT ${frame.sourceOpacity} ${pos.x} ${pos.y} $sx $sy")
+            if (trace) println("EXTERNAL_FOREGROUND_PAINT ${frame.sourceOpacity} ${pos.x} ${pos.y} $actualX $actualY")
             canvas.save()
             try {
                 if (layer.livePlacement == null) {
@@ -139,7 +138,6 @@ internal fun Modifier.retainToolbarMenuForeground(group: DesktopToolbarGroup, ke
 }
 
 private class MenuAnchorPosition {
-    var origin: Offset? = null
     var coordinates: LayoutCoordinates? = null
 }
 
@@ -176,13 +174,14 @@ internal fun Modifier.retainMenuAnchorForeground(): Modifier {
     val key = remember(portal) { Any() }
     val position = remember(portal) { MenuAnchorPosition() }
     DisposableEffect(portal, key) { onDispose { portal.release(key) } }
-    return onGloballyPositioned { position.origin = it.positionInWindow() }.drawWithContent {
-        val origin = position.origin
+    return onGloballyPositioned { position.coordinates = it }.drawWithContent {
+        val coords = position.coordinates?.takeIf { it.isAttached }
+        val origin = coords?.localToWindow(Offset.Zero)?.takeIf { it.isValid() }
         if (!portal.wantsCapture() || origin == null) {
             portal.release(key)
             drawContent()
         } else {
-            val retained = portal.capture(key, this, origin)
+            val retained = portal.capture(key, this, origin) { coords?.let(::toolbarGlyphPlacement) }
             if (!retained || !portal.paintsInOverlay()) drawContent()
         }
     }
@@ -195,13 +194,14 @@ internal fun Modifier.retainExternalMenuAnchorForeground(state: GlasmioMenuAncho
     val portal = state.foregroundPortalFor(owner) ?: return this
     val position = remember(portal, owner) { MenuAnchorPosition() }
     DisposableEffect(portal, owner) { onDispose { portal.release(owner) } }
-    return onGloballyPositioned { position.origin = it.positionInWindow() }.drawWithContent {
-        val origin = position.origin
+    return onGloballyPositioned { position.coordinates = it }.drawWithContent {
+        val coords = position.coordinates?.takeIf { it.isAttached }
+        val origin = coords?.localToWindow(Offset.Zero)?.takeIf { it.isValid() }
         if (origin == null || !portal.wantsCapture() || !state.ownsForeground(owner)) {
             portal.release(owner)
             drawContent()
         } else {
-            val retained = portal.capture(owner, this, origin)
+            val retained = portal.capture(owner, this, origin) { coords?.let(::toolbarGlyphPlacement) }
             if (!retained) portal.release(owner)
             // Only hand over the glyph after this draw actually produced a valid raster.
             if (!retained || !portal.paintsInOverlay()) drawContent()
