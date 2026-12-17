@@ -18,7 +18,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
@@ -83,6 +85,7 @@ internal fun GlasmioOverlay(
     dismissOnOutsideClick: Boolean = dismiss != null,
     dim: Color = Color.Transparent,
     onEscapeDismiss: (() -> Unit)? = null,
+    containTabFocus: Boolean = false,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val overlays = LocalOverlays.current
@@ -92,6 +95,7 @@ internal fun GlasmioOverlay(
     val currentPane by rememberUpdatedState(pane)
     val escape by rememberUpdatedState(dismissOnEscape)
     val escapeDismiss by rememberUpdatedState(onEscapeDismiss)
+    val containTab by rememberUpdatedState(containTabFocus)
     val outside by rememberUpdatedState(dismissOnOutsideClick)
     val locals by rememberUpdatedState(currentCompositionLocalContext)
     if (overlays == null) {
@@ -99,13 +103,13 @@ internal fun GlasmioOverlay(
             onDismissRequest = currentDismiss,
             properties = PopupProperties(focusable = currentDismiss != null, dismissOnBackPress = escape && escapeDismiss == null),
         ) {
-            OverlayPane(currentDismiss, currentPane, escape, outside, currentDim, true, escapeDismiss, currentContent)
+            OverlayPane(currentDismiss, currentPane, escape, outside, currentDim, true, escapeDismiss, containTab, currentContent)
         }
     } else {
         val entry = remember(overlays) {
             OverlayEntry(canOwnFocus = { currentDismiss != null }) { ownsFocus ->
                 CompositionLocalProvider(locals) {
-                    OverlayPane(currentDismiss, currentPane, escape, outside, currentDim, ownsFocus, escapeDismiss, currentContent)
+                    OverlayPane(currentDismiss, currentPane, escape, outside, currentDim, ownsFocus, escapeDismiss, containTab, currentContent)
                 }
             }
         }
@@ -125,18 +129,32 @@ private fun OverlayPane(
     dim: Color,
     ownsFocus: Boolean,
     onEscapeDismiss: (() -> Unit)?,
+    containTabFocus: Boolean,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val focus = remember { FocusRequester() }
     val onDismiss by rememberUpdatedState(dismiss)
     val onEscape by rememberUpdatedState(onEscapeDismiss)
     val focusModifier = if (dismiss == null || !ownsFocus) Modifier else {
-        Modifier.focusRequester(focus).onPreviewKeyEvent {
-            if (dismissOnEscape && it.type == KeyEventType.KeyDown && it.key == Key.Escape) {
-                (onEscape ?: onDismiss)?.invoke()
-                true
-            } else false
-        }.focusable()
+        Modifier.focusRequester(focus)
+            .then(if (containTabFocus) Modifier.focusProperties {
+                // The initial target is the pane itself; leaving this target
+                // backwards does not pass the parent's descendant exit hook.
+                previous = FocusRequester.Cancel
+                onExit = {
+                    // Keep sequential keyboard navigation in the active modal.
+                    // Explicit focus requests from a newly opened pane still work.
+                    if (requestedFocusDirection == FocusDirection.Next ||
+                        requestedFocusDirection == FocusDirection.Previous) cancelFocusChange()
+                }
+            } else Modifier)
+            .onPreviewKeyEvent {
+                if (dismissOnEscape && it.type == KeyEventType.KeyDown && it.key == Key.Escape) {
+                    (onEscape ?: onDismiss)?.invoke()
+                    true
+                } else false
+            }
+            .focusable()
     }
     Box(
         Modifier.fillMaxSize().then(focusModifier).semantics {

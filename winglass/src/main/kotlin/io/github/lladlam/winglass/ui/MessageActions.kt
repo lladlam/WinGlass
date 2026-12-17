@@ -214,6 +214,7 @@ fun GlasmioMessageContextMenu(
         dismiss = { close(null) }.takeIf { expanded },
         pane = "Message actions",
         onEscapeDismiss = { close(null, viaEscape = true) },
+        containTabFocus = true,
     ) {
         var overlayOrigin by remember { mutableStateOf<Offset?>(null) }
         Box(Modifier.fillMaxSize()
