@@ -26,6 +26,15 @@ class FloatingSearchBoundsTest {
         assertEquals(Rect(14f, 14f, 886f, 66f), at(1f))
     }
 
+    @Test fun previousViewportOffscreenSourceUsesVisibleFallback() {
+        val wide = Rect(642f, 5f, 688f, 49f)
+        assertEquals(Rect(414f, 584f, 466f, 636f), desktopSearchBounds(480, 650, 14, 14, 52,
+            wide, 0f, false, true))
+        val gone = Rect(428f, 598f, 472f, 642f)
+        assertEquals(Rect(14f, 14f, 66f, 66f), desktopSearchBounds(900, 420, 14, 14, 52,
+            gone, 0f, true, false))
+    }
+
     @Test fun invalidBoundsUseLogicalEdgeAndTinyConstraintsStayValid() {
         assertEquals(Rect(14f, 14f, 66f, 66f), desktopSearchBounds(900, 650, 14, 14, 52,
             Rect(Float.NaN, 0f, 0f, 0f), Float.NaN, true, false))

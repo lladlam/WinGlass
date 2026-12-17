@@ -33,6 +33,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
 import io.github.lladlam.winglass.scaffold.GlasmioTopNavigationSides
+import io.github.lladlam.winglass.scaffold.LocalGlasmioSidebarExpanded
 import io.github.lladlam.winglass.scaffold.LocalGlasmioSharedTopTabs
 import io.github.lladlam.winglass.scaffold.LocalGlasmioSharedTopNavigationSides
 import io.github.lladlam.winglass.scaffold.LocalGlasmioAdaptiveContentOverlay
@@ -79,6 +80,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import io.github.lladlam.winglass.GlassBackdropHost
@@ -159,7 +161,12 @@ private fun Preferences.savePortPrefs(p: PortDemoPrefs) {
     putBoolean("alwaysExpandNavigationBar", p.alwaysExpandNavigationBar)
 }
 
+private data class CatalogSearchAnchor(val window: IntSize, val bounds: Rect) {
+    fun inWindow(current: IntSize): Rect? = bounds.takeIf { current == window }
+}
+
 @Composable internal fun GlasmioCatalogPort() {
+    val windowSize = LocalWindowInfo.current.containerSize
     val stored = remember { Preferences.userRoot().node("io/github/lladlam/winglass/pinned-glasmio-demo") }
     var prefs by remember { mutableStateOf(stored.loadPortPrefs()) }
     fun update(next: PortDemoPrefs) { prefs = next; stored.savePortPrefs(next) }
@@ -183,15 +190,16 @@ private fun Preferences.savePortPrefs(p: PortDemoPrefs) {
     )
     var searching by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf(TextFieldValue()) }
-    var searchAnchor by remember { mutableStateOf<Rect?>(null) }
+    var searchAnchor by remember { mutableStateOf<CatalogSearchAnchor?>(null) }
+    var navSearchBounds by remember { mutableStateOf<CatalogSearchAnchor?>(null) }
     var sidebarQuery by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
     var sidebarComponentsExpanded by rememberSaveable { mutableStateOf(true) }
     val sidebarListScroll = rememberScrollState()
     val sidebarFocus = remember { FocusRequester() }
     var restoreSidebarFocus by remember { mutableStateOf(false) }
-    var sidebarSearchBounds by remember { mutableStateOf<Rect?>(null) }
-    var sidebarSearchRowBounds by remember { mutableStateOf<Rect?>(null) }
-    fun launchSearch(text: String, source: Rect?, returnFocus: Boolean) {
+    var sidebarSearchBounds by remember { mutableStateOf<CatalogSearchAnchor?>(null) }
+    var sidebarSearchRowBounds by remember { mutableStateOf<CatalogSearchAnchor?>(null) }
+    fun launchSearch(text: String, source: CatalogSearchAnchor?, returnFocus: Boolean) {
         if (searching) return
         searchAnchor = source
         query = TextFieldValue(text, selection = TextRange(text.length))
@@ -260,20 +268,20 @@ private fun Preferences.savePortPrefs(p: PortDemoPrefs) {
                             sidebarQuery, { sidebarQuery = it }, sidebarComponentsExpanded,
                             { sidebarComponentsExpanded = it }, sidebarListScroll, interactive,
                             searchModifier = Modifier.focusRequester(sidebarFocus),
-                            onSearchFieldPosition = { sidebarSearchBounds = it },
+                            onSearchFieldPosition = { sidebarSearchBounds = CatalogSearchAnchor(windowSize, it) },
                             onSearch = { launchSearch(sidebarQuery.text.trim(), sidebarSearchBounds, true) },
                             onTab = { key ->
                                 if (key == "Search") launchSearch("", sidebarSearchRowBounds, false)
                                 else navigation.select(key)
                             },
-                            onSearchRowPosition = { sidebarSearchRowBounds = it },
+                            onSearchRowPosition = { sidebarSearchRowBounds = CatalogSearchAnchor(windowSize, it) },
                             onComponent = open,
                         )
                     },
                     LocalGlasmioExternalPinnedToolbar provides true,
                 ) {
                     GlasmioAdaptiveNavigationScaffold(items = tabs, selected = selected, onSelected = {
-                        if (it == "Search") launchSearch("", searchAnchor, false) else navigation.select(it)
+                        if (it == "Search") launchSearch("", navSearchBounds, false) else navigation.select(it)
                     }, modifier = Modifier.onPreviewKeyEvent {
                         if (headerAvailable && it.type == KeyEventType.KeyDown && it.isAltPressed && it.key == Key.DirectionLeft) {
                             navigation.back(); true
@@ -281,14 +289,26 @@ private fun Preferences.savePortPrefs(p: PortDemoPrefs) {
                     }, compact = navigation.compact, separateNavigationItem = prefs.separateNavigationItem,
                         alwaysExpandNavigationBar = prefs.alwaysExpandNavigationBar,
                         onReselect = navigation::select,
-                        onItemBoundsChanged = { key, bounds -> if (key == "Search" && !searching) searchAnchor = bounds },
+                        onItemBoundsChanged = { key, bounds ->
+                            if (key == "Search") navSearchBounds = CatalogSearchAnchor(windowSize, bounds)
+                        },
                         searchTransition = searchTransition,
                         navigationScroll = scrollDriver,
                         foreground = { layout ->
+                            val sidebarVisible = LocalGlasmioSidebarExpanded.current
+                            val currentControl = if (sidebarVisible) {
+                                if (restoreSidebarFocus) sidebarSearchBounds else sidebarSearchRowBounds
+                            } else navSearchBounds
+                            // Preserve the actual opener within its viewport; after
+                            // a resize use only positions measured in the new one.
+                            val source = searchAnchor?.inWindow(windowSize) ?: currentControl?.inWindow(windowSize)
                             GlasmioFloatingSearch(
                                 active = searching, query = query, onQueryChange = { query = it }, onSearch = {},
-                                onDismiss = { searching = false }, placeholder = "Search", cancelLabel = "Cancel",
-                                handleBack = true, transition = searchTransition, sourceBoundsInWindow = searchAnchor,
+                                onDismiss = {
+                                    searching = false
+                                    if (!sidebarVisible) restoreSidebarFocus = false
+                                }, placeholder = "Search", cancelLabel = "Cancel",
+                                handleBack = true, transition = searchTransition, sourceBoundsInWindow = source,
                                 topAligned = layout == GlasmioNavigationLayout.TopTabs,
                                 results = { insets ->
                                     Box(Modifier.fillMaxSize().background(LocalGlassColors.current.groupedBackground)

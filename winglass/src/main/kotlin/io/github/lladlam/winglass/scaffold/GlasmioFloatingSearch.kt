@@ -45,6 +45,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -90,8 +91,10 @@ fun GlasmioFloatingSearch(
 ) {
     val motion = transition ?: rememberGlasmioSearchTransition(active)
     val show = active || motion.progress > 0f
-    // Keep one editor and freeze its opening anchor throughout reversals.
-    val capture = remember(show) { SearchAnchor() }
+    // Keep one editor. Freeze the anchor across reversals in the same window
+    // geometry; a resize/layout switch must not reuse the old rectangle.
+    val capture = remember(show, LocalWindowInfo.current.containerSize, topAligned) { SearchAnchor() }
+    val trace = remember { java.lang.Boolean.getBoolean("winglass.qa.traceSearchBounds") }
     if (capture.bounds == null && show) capture.bounds = sourceBoundsInWindow
     val ltr = LocalLayoutDirection.current == LayoutDirection.Ltr
     val controlHeight = LocalGlassDimensions.current.iconButtonSize
@@ -136,9 +139,11 @@ fun GlasmioFloatingSearch(
             ) { measurables, constraints ->
                 val w = constraints.maxWidth
                 val h = constraints.maxHeight
+                val source = capture.bounds?.translate(-host.origin)
+                val progress = motion.progress
                 val frame = desktopSearchBounds(w, h, 14.dp.roundToPx(), bottom.roundToPx(),
-                    controlHeight.roundToPx(), capture.bounds?.translate(-host.origin),
-                    motion.progress, topAligned, ltr)
+                    controlHeight.roundToPx(), source, progress, topAligned, ltr)
+                if (trace) println("WG_SEARCH_BOUNDS size=${w}x${h} top=$topAligned active=$active progress=$progress source=$source frame=$frame")
                 val child = measurables.single().measure(Constraints.fixed(
                     frame.width.roundToInt(), frame.height.roundToInt()))
                 layout(w, h) { child.place(frame.left.roundToInt(), frame.top.roundToInt()) }
@@ -148,7 +153,7 @@ fun GlasmioFloatingSearch(
 }
 
 private class SearchAnchor {
-    var bounds: Rect? = null
+    var bounds: Rect? by androidx.compose.runtime.mutableStateOf(null)
     var origin by androidx.compose.runtime.mutableStateOf(Offset.Zero)
 }
 
@@ -165,7 +170,8 @@ internal fun desktopSearchBounds(
     val d = barHeight.coerceAtMost(w)
     val x = if (ltr) (w - inset - d).coerceAtLeast(0f) else inset.coerceAtMost(w - d)
     val origin = source?.takeIf { it.width > 0f && it.height > 0f &&
-        listOf(it.left, it.top, it.right, it.bottom).all(Float::isFinite) }
+        listOf(it.left, it.top, it.right, it.bottom).all(Float::isFinite) &&
+        it.right > 0f && it.left < w && it.bottom > 0f && it.top < h }
         ?: Rect(x, y, x + d, y + barHeight)
     val t = progress.takeIf(Float::isFinite)?.coerceIn(0f, 1f) ?: 0f
     fun mix(a: Float, b: Float, limit: Float) = (a + (b - a) * t).coerceIn(0f, limit).roundToInt().toFloat()
