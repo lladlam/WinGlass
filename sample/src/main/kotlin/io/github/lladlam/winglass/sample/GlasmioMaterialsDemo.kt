@@ -4,6 +4,7 @@ package io.github.lladlam.winglass.sample
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -52,6 +54,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import io.github.lladlam.winglass.GlassBackdropHost
+import io.github.lladlam.winglass.core.GlasmioTheme
+import io.github.lladlam.winglass.core.GlassAppearance
+import io.github.lladlam.winglass.glass.render.LocalGlassAdaptiveLuminanceRange
 import io.github.lladlam.winglass.core.IosTypography
 import io.github.lladlam.winglass.core.LocalGlassAppearance
 import io.github.lladlam.winglass.core.LocalGlassColors
@@ -193,7 +198,16 @@ internal fun GlasmioMaterialsDemo() {
 }
 
 @Composable
-private fun GlasmioAdaptiveMaterialsDemo(onBack: () -> Unit) {
+internal fun AdaptiveAppearanceFixture(dark: Boolean, reduced: Boolean) {
+    GlasmioTheme(isDark = dark, appearance = GlassAppearance(reduceTransparency = reduced)) {
+        Box(Modifier.fillMaxSize().background(LocalGlassColors.current.groupedBackground)) {
+            GlasmioAdaptiveMaterialsDemo(controlled = true, onBack = {})
+        }
+    }
+}
+
+@Composable
+private fun GlasmioAdaptiveMaterialsDemo(controlled: Boolean = false, onBack: () -> Unit) {
     var x by rememberSaveable { mutableFloatStateOf(.5f) }
     var y by rememberSaveable { mutableFloatStateOf(.5f) }
     val appearance = LocalGlassAppearance.current
@@ -205,7 +219,15 @@ private fun GlasmioAdaptiveMaterialsDemo(onBack: () -> Unit) {
         Text("Drag the glass between light and shade, or use the arrow keys. Background: generated test artwork.")
         GlassBackdropHost(
             modifier = Modifier.weight(1f).fillMaxWidth(),
-            sampledContent = { AdaptiveFixtureArtwork() },
+            sampledContent = {
+                if (controlled) Canvas(Modifier.fillMaxSize()) {
+                    val swatches = listOf(Color(0xff181818), Color(0xff555555), Color(0xffdadada))
+                    val band = size.width / 3f
+                    swatches.forEachIndexed { i, color ->
+                        drawRect(color, topLeft = Offset(i * band, 0f), size = Size(band + 1f, size.height))
+                    }
+                } else AdaptiveFixtureArtwork()
+            },
             overlayContent = {
                 BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = AbsoluteAlignment.TopLeft) {
                     val width = minOf(180.dp, maxWidth)
@@ -213,7 +235,10 @@ private fun GlasmioAdaptiveMaterialsDemo(onBack: () -> Unit) {
                     val density = LocalDensity.current
                     val horizontalTravel = with(density) { (maxWidth - width).toPx().coerceAtLeast(0f) }
                     val verticalTravel = with(density) { (maxHeight - height).toPx().coerceAtLeast(0f) }
-                    CompositionLocalProvider(LocalGlassAppearance provides appearance.copy(adaptiveColorScheme = true)) {
+                    CompositionLocalProvider(
+                        LocalGlassAppearance provides appearance.copy(adaptiveColorScheme = true),
+                        LocalGlassAdaptiveLuminanceRange provides (.2f.. .5f),
+                    ) {
                         GlassSurface(
                             modifier = Modifier.absoluteOffset {
                                 IntOffset((x * horizontalTravel).roundToInt(), (y * verticalTravel).roundToInt())
@@ -241,7 +266,18 @@ private fun GlasmioAdaptiveMaterialsDemo(onBack: () -> Unit) {
                             cornerRadius = 32.dp,
                             shape = ContinuousRoundedRectangle(32.dp),
                             material = NavigationGlassMaterial.RegularMedium,
-                        ) { }
+                        ) {
+                            if (controlled) {
+                                Column(Modifier.align(Alignment.Center).padding(8.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text("Glass", style = IosTypography.headline)
+                                    Text("Secondary", color = LocalGlassColors.current.secondaryContent)
+                                    Text("Accent", color = Color(0xff29bb76))
+                                    Box(Modifier.size(20.dp).background(LocalContentColor.current))
+                                    Box(Modifier.size(12.dp).background(Color(0xff29bb76)))
+                                }
+                            }
+                        }
                     }
                 }
             },

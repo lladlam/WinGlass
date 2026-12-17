@@ -95,6 +95,7 @@ internal fun DrawScope.drawGlass(
     magnification: Float = 1f,
     sampleTarget: Offset? = null,
     adaptiveAppearance: Boolean = false,
+    adaptiveDarkFraction: Float? = null,
     optics: DesktopOptics? = null,
     cornerRadii: FloatArray? = null,
     allowOuterStroke: Boolean = false,
@@ -185,6 +186,7 @@ internal fun DrawScope.drawGlass(
         builder.uniform("edgeWidth", 1.dp.toPx())
         builder.uniform("tint", color.red, color.green, color.blue, color.alpha)
         builder.uniform("adaptive", if (adaptiveAppearance) 1f else 0f)
+        builder.uniform("adaptiveLightWeight", adaptiveDarkFraction?.let { 1f - it.coerceIn(0f, 1f) } ?: -1f)
         builder.makeShader().use { shader ->
             Paint().use { paint ->
                 paint.shader = shader
@@ -225,6 +227,7 @@ uniform float2 extent;
 uniform float edgeWidth;
 uniform float4 tint;
 uniform float adaptive;
+uniform float adaptiveLightWeight;
 
 half4 sampleBackdrop(float2 position) {
     return backdrop.eval(origin + axisX * position.x + axisY * position.y);
@@ -286,9 +289,13 @@ half4 main(float2 xy) {
     half4 color = $face;
     float3 overlay = tint.rgb;
     if (adaptive > 0.0) {
-        half4 center = sampleBackdrop(extent);
-        float luminance = dot(float3(center.rgb), float3(0.2126, 0.7152, 0.0722));
-        overlay = mix(float3(0.12), float3(0.96), smoothstep(0.34, 0.68, luminance));
+        float weight = adaptiveLightWeight;
+        if (weight < 0.0) {
+            half4 center = sampleBackdrop(extent);
+            float luminance = dot(float3(center.rgb), float3(0.2126, 0.7152, 0.0722));
+            weight = smoothstep(0.34, 0.68, luminance);
+        }
+        overlay = mix(float3(0.12), float3(0.96), weight);
     }
     half4 tinted = half4(overlay * tint.a, tint.a) + color * (1.0 - tint.a);
     float highlight = (1.0 - smoothstep(0.0, 2.0 * edgeWidth, -distance))
@@ -311,8 +318,12 @@ half4 main(float2 p) {
         ? controlLensColor(p, field) : opticalColor(p, field.x, ${if (toolbarAffine) "toolbarOpticalNormal(p, field.yz)" else "field.yz"});
     float3 overlay = tint.rgb;
     if (adaptive > 0.0) {
-        float luma = dot(float3(sampleBackdrop(extent).rgb), float3(.2126, .7152, .0722));
-        overlay = mix(float3(.12), float3(.96), smoothstep(.34, .68, luma));
+        float weight = adaptiveLightWeight;
+        if (weight < 0.0) {
+            float luma = dot(float3(sampleBackdrop(extent).rgb), float3(.2126, .7152, .0722));
+            weight = smoothstep(.34, .68, luma);
+        }
+        overlay = mix(float3(.12), float3(.96), weight);
     }
     half4 face = desktopGlassFace(material, overlay);
     if (controlProfile.x <= 0.0) face = nativeGlassBackgroundEdges(face, p);

@@ -1,5 +1,7 @@
 package io.github.lladlam.winglass
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -9,11 +11,25 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.MotionDurationScale
+import kotlin.coroutines.coroutineContext
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableLongStateOf
 import io.github.lladlam.winglass.glass.render.Backdrop
 import io.github.lladlam.winglass.glass.render.LocalPortableBackdrop
 import io.github.lladlam.winglass.glass.render.PortableBackdropCapture
+import io.github.lladlam.winglass.glass.render.DesktopLuminanceProbe
+import io.github.lladlam.winglass.glass.render.LocalAdaptiveDesktopTone
+import io.github.lladlam.winglass.glass.render.LocalGlassAdaptiveLuminanceRange
+import io.github.lladlam.winglass.glass.render.adaptiveDarkTarget
+import io.github.lladlam.winglass.glass.render.adaptiveDesktopInk
+import io.github.lladlam.winglass.core.LocalGlassColors
+import io.github.lladlam.winglass.core.LocalGlassContentColor
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
@@ -49,6 +65,8 @@ private class ControlContentFrame : AutoCloseable {
     }
     override fun close() { buffer?.close(); buffer = null }
 }
+
+private data class AdaptiveSurfacePose(val origin: Offset, val xAxis: Offset, val yAxis: Offset)
 
 private class SurfacePlacement {
     var coordinates: LayoutCoordinates? = null
@@ -101,6 +119,30 @@ internal fun OpticalGlassSurface(
     val appearance = LocalGlassAppearance.current
     val frame = LocalBackdropFrame.current
     val customSource = LocalPortableBackdrop.current
+    val environment = LocalGlassColors.current
+    val inheritedTone = LocalAdaptiveDesktopTone.current.takeIf { adaptiveAppearance && !appearance.reduceTransparency }
+    val range = LocalGlassAdaptiveLuminanceRange.current
+    val localAdaptive = adaptiveAppearance && !appearance.reduceTransparency &&
+        (frame != null || customSource != null) && !DisableAdaptiveProbeForQa
+    val ownsTone = localAdaptive && inheritedTone == null
+    var animated by remember { mutableStateOf(false) }
+    if (ownsTone) LaunchedEffect(Unit) {
+        val scale = coroutineContext[MotionDurationScale]
+        snapshotFlow { (scale?.scaleFactor ?: 1f) > 0f }.collect { animated = it }
+    }
+    val probe = if (ownsTone && animated) remember(frame, customSource) { DesktopLuminanceProbe() } else null
+    val probePose = remember(probe) { mutableStateOf<AdaptiveSurfacePose?>(null) }
+    val probeFrame = remember(probe) { mutableLongStateOf(0L) }
+    if (probe != null) DisposableEffect(probe, frame) {
+        var revision = 0L
+        val detach = frame?.observeHostFrame { probeFrame.longValue = ++revision }
+        onDispose { detach?.invoke(); probe.close() }
+    }
+    var darkTarget by remember(environment.isDark, range, probe) { mutableStateOf(environment.isDark) }
+    val tone = if (ownsTone) animateFloatAsState(
+        if (darkTarget) 1f else 0f, spring(dampingRatio = 1f, stiffness = 157.91367f, visibilityThreshold = .001f),
+        label = "DesktopAdaptiveMaterial",
+    ) else inheritedTone
     val precision = LocalGlassDynamicRange.current.workingPrecision
     val customCapture = remember(customSource, precision) {
         customSource?.let { PortableBackdropCapture(precision) }
@@ -127,8 +169,12 @@ internal fun OpticalGlassSurface(
     val activeControl = capturesControl && spec.lift > 0f && appearance.liquidGlassEnabled &&
         !appearance.reduceTransparency
     DisposableEffect(controlContent, activeControl) { onDispose { controlContent.close() } }
-    val surface = modifier.onGloballyPositioned { placement.coordinates = it }
-        .drawWithCache {
+    val surface = modifier.onGloballyPositioned {
+        placement.coordinates = it
+        if (probe != null) probePose.value = AdaptiveSurfacePose(
+            it.localToWindow(Offset.Zero), it.localToWindow(Offset(1f, 0f)), it.localToWindow(Offset(0f, 1f)),
+        )
+    }.drawWithCache {
             val radius = cornerRadius.toPx().coerceIn(0f, size.minDimension / 2f)
             val unionShape = shape as? DesktopMaterialUnionShape
             val materialUnion = if (spec != null) unionShape?.opticalUnion(this) else null
@@ -207,8 +253,23 @@ internal fun OpticalGlassSurface(
                 val source = activeFrame?.sourceCoordinates
                 val sample = !appearance.reduceTransparency && shader != null &&
                     source?.isAttached == true && coordinates?.isAttached == true
+                if (sample && probe != null && activeFrame != null && coordinates != null) {
+                    // Layout-only moves can preserve the old display list. Observe the
+                    // new basis and source publication rather than waiting for ink to change.
+                    probePose.value
+                    probeFrame.longValue
+                    val value = probe.sample(activeFrame, coordinates)
+                    if (value != null) {
+                        darkTarget = adaptiveDarkTarget(value, darkTarget, environment.isDark, range)
+                        if (TraceAdaptiveProbe) println("WG_ADAPTIVE_PROBE sample=$value dark=$darkTarget count=${probe.sampledCount}")
+                    }
+                }
                 fun paintGlass(control: org.jetbrains.skia.Shader? = null, padding: Float = 0f): Boolean {
                     if (sample && (materialUnion == null || activeFrame?.sourceLevel() != null)) {
+                        val darkFraction = tone?.value
+                        if (TraceAdaptiveProbe && probe != null && darkFraction != null && darkFraction in .005f.. .995f) {
+                            println("WG_ADAPTIVE_TRANSITION darkFraction=$darkFraction")
+                        }
                         return drawGlass(
                             backdrop = shader,
                             source = source,
@@ -221,6 +282,7 @@ internal fun OpticalGlassSurface(
                             magnification = magnification,
                             sampleTarget = sampleTarget,
                             adaptiveAppearance = adaptiveAppearance,
+                            adaptiveDarkFraction = darkFraction,
                             optics = optics,
                             cornerRadii = radii,
                             allowOuterStroke = (nativeStroke || materialUnion != null) && optics?.controlKind == 0f,
@@ -280,7 +342,33 @@ internal fun OpticalGlassSurface(
                 }
             }
         }
-    CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
-        Box(surface, content = content)
+    if (ownsTone && tone != null) {
+        val resolved = adaptiveDesktopInk(environment, tone.value)
+        val outerInk = LocalGlassContentColor.current
+        val inheritedContent = LocalContentColor.current
+        val materialInk = MaterialTheme.colorScheme.onSurface
+        fun resolveInk(ink: Color?): Color = when (ink) {
+            environment.secondaryContent -> resolved.secondaryContent
+            environment.tertiaryContent -> resolved.tertiaryContent
+            environment.content, null -> resolved.content
+            else -> ink
+        }
+        CompositionLocalProvider(
+            LocalAdaptiveDesktopTone provides tone,
+            LocalGlassColors provides resolved,
+            LocalGlassContentColor provides resolveInk(outerInk),
+            LocalContentColor provides resolveInk(outerInk ?: inheritedContent.takeUnless { it == materialInk }),
+        ) {
+            Box(surface, content = content)
+        }
+    } else {
+        CompositionLocalProvider(
+            LocalContentColor provides (LocalGlassContentColor.current.takeIf { inheritedTone != null } ?: MaterialTheme.colorScheme.onSurface),
+        ) {
+            Box(surface, content = content)
+        }
     }
 }
+
+private val DisableAdaptiveProbeForQa = java.lang.Boolean.getBoolean("winglass.qa.disableAdaptiveProbe")
+private val TraceAdaptiveProbe = java.lang.Boolean.getBoolean("winglass.qa.traceAdaptiveProbe")
