@@ -66,6 +66,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -167,6 +168,7 @@ private data class CatalogSearchAnchor(val window: IntSize, val bounds: Rect) {
 
 @Composable internal fun GlasmioCatalogPort() {
     val windowSize = LocalWindowInfo.current.containerSize
+    val traceSearchMarker = remember { java.lang.Boolean.getBoolean("winglass.qa.searchResultsMarker") }
     val stored = remember { Preferences.userRoot().node("io/github/lladlam/winglass/pinned-glasmio-demo") }
     var prefs by remember { mutableStateOf(stored.loadPortPrefs()) }
     fun update(next: PortDemoPrefs) { prefs = next; stored.savePortPrefs(next) }
@@ -318,6 +320,17 @@ private data class CatalogSearchAnchor(val window: IntSize, val bounds: Rect) {
                                                 searching = false; restoreSidebarFocus = false; query = TextFieldValue(); open(route)
                                             }
                                         }
+                                    }
+                                    if (traceSearchMarker) Canvas(Modifier.fillMaxSize()) {
+                                        // An application-painted result source, never in the moving editor.
+                                        val color = if (query.text.endsWith("x")) Color(0xff10df76) else Color(0xfff2298b)
+                                        val depth = 35.dp.toPx()
+                                        val mid = if (layout == GlasmioNavigationLayout.TopTabs) depth else size.height - depth
+                                        val witness = if (layout == GlasmioNavigationLayout.TopTabs) 66.dp.toPx() else size.height - 74.dp.toPx()
+                                        val x = size.width * .33f
+                                        val w = size.width * .34f
+                                        drawRect(color, Offset(x, mid - 11.dp.toPx()), Size(w, 22.dp.toPx()))
+                                        drawRect(color, Offset(x, witness), Size(w, 5.dp.toPx()))
                                     }
                                 },
                             ) {}

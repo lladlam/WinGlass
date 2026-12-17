@@ -28,6 +28,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -47,6 +48,7 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
@@ -99,6 +101,10 @@ import io.github.lladlam.winglass.glass.NavigationGlassMaterial
 import io.github.lladlam.winglass.glass.navigationGlassGeometryProfile
 import io.github.lladlam.winglass.glass.regularGlassDiffusionFaceFill
 import io.github.lladlam.winglass.glass.regularGlassDiffusionFillWeights
+import io.github.lladlam.winglass.BackdropFrame
+import io.github.lladlam.winglass.LocalGlassDynamicRange
+import io.github.lladlam.winglass.glass.render.PortableBackdropCapture
+import io.github.lladlam.winglass.glass.render.backdrops.SearchResultsBackdrop
 import io.github.lladlam.winglass.glass.render.Backdrop
 import io.github.lladlam.winglass.icons.SfIcon
 import io.github.lladlam.winglass.scaffold.GlasmioToolbarActionStyle
@@ -315,6 +321,15 @@ private class SearchToolbarPlacement {
     var button by mutableStateOf(Rect.Zero)
 }
 
+private data class SearchOpticalKey(
+    val position: Offset, val size: Size, val padding: Int,
+    val resultRevision: Long, val coverage: Float, val pageShader: org.jetbrains.skia.Shader?,
+)
+private class SearchOpticalCache {
+    var key: SearchOpticalKey? = null
+    var frame: BackdropFrame? = null
+}
+
 /** The controls keep one editor and share the sampled material when their glass touches. */
 @Composable
 fun GlasmioSearchToolbar(
@@ -342,7 +357,13 @@ fun GlasmioSearchToolbar(
     val cancelInteractions = remember { MutableInteractionSource() }
     val pressed by cancelInteractions.collectIsPressedAsState()
     val press by animateFloatAsState(if (pressed) 1f else 0f, spring(dampingRatio = .8f, stiffness = 460f))
-    val frame = backdrop.frame
+    val baseFrame = backdrop.frame
+    val resultsSource = (backdrop as? SearchResultsBackdrop).takeUnless { appearance.reduceTransparency }
+    val precision = LocalGlassDynamicRange.current.workingPrecision
+    val capture = remember(resultsSource, precision) { resultsSource?.let { PortableBackdropCapture(precision) } }
+    val cache = remember(capture) { SearchOpticalCache() }
+    val trace = remember { java.lang.Boolean.getBoolean("winglass.qa.traceSearchOptics") }
+    if (capture != null) DisposableEffect(capture) { onDispose { capture.close() } }
     Row(
         modifier.height(controlHeight).onGloballyPositioned { place.host = it }.drawWithContent {
             val host = place.host
@@ -350,12 +371,28 @@ fun GlasmioSearchToolbar(
                 val origin = host.positionInWindow()
                 val field = place.field.translate(-origin)
                 val button = place.button.takeUnless { it.isEmpty || reveal.cancel <= .001f }?.translate(-origin)
+                val p = navigationGlassGeometryProfile(controlHeight.value, NavigationGlassMaterial.RegularSmall)
+                baseFrame?.observeDrawRevision?.invoke()
+                val frame = if (capture != null && resultsSource != null && resultsSource.hasResults(host)) {
+                    // The replay is bounded to these two capsules and their optical overscan.
+                    val padding = (p.blurRadius * 2f + kotlin.math.abs(p.innerAmount) + 4f).dp.roundToPx()
+                    val key = SearchOpticalKey(origin, size, padding, resultsSource.revision, resultsSource.alpha, baseFrame?.shader)
+                    if (cache.key != key) {
+                        cache.frame = capture.capture(resultsSource, this, host, padding)
+                        cache.key = key
+                        if (trace && cache.frame != null) println("WG_SEARCH_OPTICS size=$size pad=$padding alpha=${key.coverage}")
+                    }
+                    cache.frame ?: baseFrame
+                } else {
+                    cache.key = null
+                    cache.frame = null
+                    baseFrame
+                }
                 val source = frame?.sourceCoordinates
                 val sampled = frame?.shader
                 val rr = field.size.minDimension / 2f
                 val br = button?.size?.minDimension?.div(2f) ?: 0f
                 if (!appearance.reduceTransparency && source?.isAttached == true && sampled != null) {
-                    val p = navigationGlassGeometryProfile(controlHeight.value, NavigationGlassMaterial.RegularSmall)
                     val diffusion = appearance.resolvedGlassDiffusion
                     val dark = colors.isDark
                     val amount = if (appearance.usesRefraction) -p.innerAmount * density else 0f

@@ -31,6 +31,8 @@ internal class BackdropFrame(
     var observeDrawRevision: (() -> Unit)? = null
     var hostContentChanges: GlassHostContentChanges? = null
     var sourceCoordinates: LayoutCoordinates? = null
+    // Local pixel origin within a consumer raster that includes an optical margin.
+    var sampleOffset: androidx.compose.ui.geometry.Offset = androidx.compose.ui.geometry.Offset.Zero
     var shader: Shader? = null
         set(value) {
             opticalMips.clearFrame()

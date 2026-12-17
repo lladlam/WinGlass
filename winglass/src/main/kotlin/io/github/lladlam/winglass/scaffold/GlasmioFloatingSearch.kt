@@ -22,6 +22,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.Layout
@@ -67,6 +68,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.lladlam.winglass.glass.LocalGlassBackdrop
 import io.github.lladlam.winglass.glass.render.Backdrop
+import io.github.lladlam.winglass.glass.render.backdrops.SearchResultsBackdrop
 import io.github.lladlam.winglass.ui.GlasmioIconButton
 import io.github.lladlam.winglass.ui.GlasmioNavigationBarStyle
 import io.github.lladlam.winglass.core.LocalGlassDimensions
@@ -99,6 +101,18 @@ fun GlasmioFloatingSearch(
     content: @Composable BoxScope.() -> Unit,
 ) {
     val motion = transition ?: rememberGlasmioSearchTransition(active)
+    val resultsLive = active && query.text.isNotEmpty()
+    val resultsOpacity = animateFloatAsState(
+        if (resultsLive) 1f else 0f,
+        spring(stiffness = Spring.StiffnessMediumLow),
+        label = "SearchResultsOpacity",
+    )
+    val resultsFading by remember(resultsOpacity) { derivedStateOf { resultsOpacity.value > .001f } }
+    val resultLayer = if (active || resultsFading) rememberGraphicsLayer() else null
+    val attachResults = remember { !java.lang.Boolean.getBoolean("winglass.qa.disableSearchResultsBackdrop") }
+    val resultBackdrop = if (resultLayer != null && attachResults) {
+        remember(resultLayer, backdrop, resultsOpacity) { SearchResultsBackdrop(backdrop, resultLayer, resultsOpacity) }
+    } else null
     val show = active || motion.progress > 0f
     // Keep one editor. Freeze the anchor across reversals in the same window
     // geometry; a resize/layout switch must not reuse the old rectangle.
@@ -126,7 +140,9 @@ fun GlasmioFloatingSearch(
     }) {
         content()
         val occupied = bottom + resultsBottomSpacing
-        DesktopSearchResultsPlane(active, query.text.isNotEmpty()) {
+        if (resultLayer != null) DesktopSearchResultsPlane(
+            active, resultsLive, resultsOpacity, resultLayer, resultBackdrop,
+        ) {
             results(if (topAligned) PaddingValues(top = occupied) else PaddingValues(bottom = occupied))
         }
         if (show) {
@@ -138,7 +154,7 @@ fun GlasmioFloatingSearch(
                 content = {
                     GlasmioSearchToolbar(
                         query, onQueryChange, onSearch, dismiss, cancelLabel, placeholder,
-                        modifier = Modifier.fillMaxSize(), backdrop = backdrop,
+                        modifier = Modifier.fillMaxSize(), backdrop = resultBackdrop ?: backdrop,
                         enabled = active, autoFocus = autoFocus && motion.progress > .65f,
                         morphProgress = motion.progress, leadFromCenter = true,
                     )
@@ -166,40 +182,38 @@ fun GlasmioFloatingSearch(
 @Composable
 private fun DesktopSearchResultsPlane(
     active: Boolean,
-    hasQuery: Boolean,
+    live: Boolean,
+    alpha: State<Float>,
+    layer: GraphicsLayer,
+    source: SearchResultsBackdrop?,
     drawResults: @Composable BoxScope.() -> Unit,
 ) {
-    val live = active && hasQuery
-    val alpha = animateFloatAsState(
-        if (live) 1f else 0f,
-        spring(stiffness = Spring.StiffnessMediumLow),
-        label = "SearchResultsOpacity",
-    )
-    val fading by remember(alpha) { derivedStateOf { alpha.value > .001f } }
-    if (active || fading) {
-        val layer = rememberGraphicsLayer()
-        val paint = remember { SearchResultsPaint() }
-        val trace = remember { java.lang.Boolean.getBoolean("winglass.qa.traceSearchResults") }
-        if (active && !live) SideEffect { paint.size = IntSize.Zero }
-        if (live || (!active && fading)) {
-            Box(Modifier.fillMaxSize()
-                // Alpha changes composite the retained list; they do not re-record it.
-                .graphicsLayer { this.alpha = alpha.value.coerceIn(0f, 1f) }
-                .drawWithContent {
-                    val measured = IntSize(size.width.roundToInt(), size.height.roundToInt())
-                    if (live && measured.width > 0 && measured.height > 0) {
-                        layer.record { this@drawWithContent.drawContent() }
-                        paint.size = measured
-                        if (trace) println("WG_SEARCH_RESULTS record=$measured")
-                    }
-                    if (paint.size == measured && measured.width > 0 && measured.height > 0) {
-                        drawLayer(layer)
-                        if (!live && trace) println("WG_SEARCH_RESULTS replay=$measured")
-                    }
-                },
-            ) {
-                if (live) drawResults()
-            }
+    val paint = remember(layer) { SearchResultsPaint() }
+    val trace = remember { java.lang.Boolean.getBoolean("winglass.qa.traceSearchResults") }
+    if (active && !live) SideEffect {
+        paint.size = IntSize.Zero
+        source?.clear()
+    }
+    if (live || !active) {
+        Box(Modifier.fillMaxSize()
+            .then(if (source != null) Modifier.onGloballyPositioned(source::position) else Modifier)
+            // Alpha changes composite the retained list; they do not re-record it.
+            .graphicsLayer { this.alpha = alpha.value.coerceIn(0f, 1f) }
+            .drawWithContent {
+                val measured = IntSize(size.width.roundToInt(), size.height.roundToInt())
+                if (live && measured.width > 0 && measured.height > 0) {
+                    layer.record { this@drawWithContent.drawContent() }
+                    paint.size = measured
+                    source?.record(measured)
+                    if (trace) println("WG_SEARCH_RESULTS record=$measured")
+                }
+                if (paint.size == measured && measured.width > 0 && measured.height > 0) {
+                    drawLayer(layer)
+                    if (!live && trace) println("WG_SEARCH_RESULTS replay=$measured")
+                }
+            },
+        ) {
+            if (live) drawResults()
         }
     }
 }

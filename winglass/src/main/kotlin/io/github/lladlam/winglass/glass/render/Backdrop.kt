@@ -66,6 +66,7 @@ internal fun DrawScope.drawBackdropFrame(
             canvas.scale(1f / rasterScale, 1f / rasterScale)
             Paint().use {
                 it.shader = pixels.shader
+                canvas.translate(-frame.sampleOffset.x, -frame.sampleOffset.y)
                 canvas.drawRect(Rect.makeWH(pixels.width.toFloat(), pixels.height.toFloat()), it)
             }
         } finally { canvas.restore() }

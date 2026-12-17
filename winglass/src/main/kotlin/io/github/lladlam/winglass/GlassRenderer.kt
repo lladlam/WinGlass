@@ -120,7 +120,7 @@ internal fun DrawScope.drawGlass(
     val halfHeight = size.height / 2f
     val sampleCenter = if (sampleTarget == null) origin + axisX * halfWidth + axisY * halfHeight
         else source.windowToLocal(sampleTarget)
-    val sampleOrigin = sampleCenter - (axisX * halfWidth + axisY * halfHeight) / zoom
+    val sampleOrigin = sampleCenter - (axisX * halfWidth + axisY * halfHeight) / zoom + (frame?.sampleOffset ?: Offset.Zero)
     if (!sampleOrigin.isValid()) {
         drawRoundRect(tint.copy(alpha = 1f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(corner))
         return false
