@@ -1,5 +1,7 @@
 package io.github.lladlam.winglass.sample
 
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -56,6 +58,7 @@ fun main(args: Array<String>) = application {
     val listSwipe = "--list-swipe-fixture" in args
     val editing = "--editing-fixture" in args
     val messages = "--message-fixture" in args
+    val traceMessageKeys = messages && java.lang.Boolean.getBoolean("winglass.qa.traceMessageFocus")
     val glasmioCatalog = "--glasmio-catalog" in args
     val catalogFontScale = args.firstOrNull { it.startsWith("--catalog-font-scale=") }
         ?.substringAfter('=')?.toFloatOrNull()?.takeIf { it in 1f..2f }
@@ -72,7 +75,10 @@ fun main(args: Array<String>) = application {
     val captureOpen = menu && "--open" in args
     Window(
         onCloseRequest = ::exitApplication,
-        onPreviewKeyEvent = { sidebarExtension && sidebarInputs.dispatch(it) },
+        onPreviewKeyEvent = {
+            if (traceMessageKeys) println("WG_MESSAGE_WINDOW_KEY ${it.key} ${it.type}")
+            sidebarExtension && sidebarInputs.dispatch(it)
+        },
         undecorated = capturePath != null,
         resizable = capturePath == null,
         title = if (listSwipe) "WinGlass list swipe fixture" else if (glasmioCatalog) "WinGlass Glasmio catalog" else if (bottomLensPlane) "WinGlass bottom lens plane fixture" else if (bottomContact) "WinGlass bottom contact fixture" else if (button) "WinGlass button fixture" else if (sheetDetent) "WinGlass sheet detent fixture" else if (editing) "WinGlass editing fixture" else if (messages) "WinGlass message fixture" else if (sidebarExtension) "WinGlass sidebar extension fixture" else if (scaffold) "WinGlass scaffold fixture" else if (toolbarContour) "WinGlass toolbar contour fixture" else if (keyedToolbar) "WinGlass keyed toolbar fixture" else if (toolbar) "WinGlass toolbar fixture" else if (volume) "WinGlass volume fixture" else if (rangeProbe) "WinGlass range probe" else if (toolbarMenu) "WinGlass toolbar menu fixture" else if (headerGesture) "WinGlass header gesture fixture" else if (anchorMenu) "WinGlass menu anchor fixture" else if (menu) "WinGlass menu fixture" else if (optics) "WinGlass optical fixture" else "WinGlass",

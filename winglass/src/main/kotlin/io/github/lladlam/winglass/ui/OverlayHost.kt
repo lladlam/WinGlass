@@ -82,6 +82,7 @@ internal fun GlasmioOverlay(
     dismissOnEscape: Boolean = true,
     dismissOnOutsideClick: Boolean = dismiss != null,
     dim: Color = Color.Transparent,
+    onEscapeDismiss: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val overlays = LocalOverlays.current
@@ -90,20 +91,21 @@ internal fun GlasmioOverlay(
     val currentDim by rememberUpdatedState(dim)
     val currentPane by rememberUpdatedState(pane)
     val escape by rememberUpdatedState(dismissOnEscape)
+    val escapeDismiss by rememberUpdatedState(onEscapeDismiss)
     val outside by rememberUpdatedState(dismissOnOutsideClick)
     val locals by rememberUpdatedState(currentCompositionLocalContext)
     if (overlays == null) {
         Popup(
             onDismissRequest = currentDismiss,
-            properties = PopupProperties(focusable = currentDismiss != null, dismissOnBackPress = escape),
+            properties = PopupProperties(focusable = currentDismiss != null, dismissOnBackPress = escape && escapeDismiss == null),
         ) {
-            OverlayPane(currentDismiss, currentPane, escape, outside, currentDim, true, currentContent)
+            OverlayPane(currentDismiss, currentPane, escape, outside, currentDim, true, escapeDismiss, currentContent)
         }
     } else {
         val entry = remember(overlays) {
             OverlayEntry(canOwnFocus = { currentDismiss != null }) { ownsFocus ->
                 CompositionLocalProvider(locals) {
-                    OverlayPane(currentDismiss, currentPane, escape, outside, currentDim, ownsFocus, currentContent)
+                    OverlayPane(currentDismiss, currentPane, escape, outside, currentDim, ownsFocus, escapeDismiss, currentContent)
                 }
             }
         }
@@ -122,14 +124,16 @@ private fun OverlayPane(
     dismissOnOutsideClick: Boolean,
     dim: Color,
     ownsFocus: Boolean,
+    onEscapeDismiss: (() -> Unit)?,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val focus = remember { FocusRequester() }
     val onDismiss by rememberUpdatedState(dismiss)
+    val onEscape by rememberUpdatedState(onEscapeDismiss)
     val focusModifier = if (dismiss == null || !ownsFocus) Modifier else {
         Modifier.focusRequester(focus).onPreviewKeyEvent {
             if (dismissOnEscape && it.type == KeyEventType.KeyDown && it.key == Key.Escape) {
-                onDismiss?.invoke()
+                (onEscape ?: onDismiss)?.invoke()
                 true
             } else false
         }.focusable()

@@ -25,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -224,6 +225,7 @@ private fun DemoMessageRow(
     onReaction: (GlasmioMessageReaction) -> Unit,
 ) {
     val colors = LocalGlassColors.current
+    val traceFocus = testArtwork && java.lang.Boolean.getBoolean("winglass.qa.traceMessageFocus")
     val reaction = reactions.firstOrNull { it.id == message.reaction }
     Column(
         Modifier.fillMaxWidth(),
@@ -249,7 +251,11 @@ private fun DemoMessageRow(
                         outgoing = message.outgoing,
                         modifier = Modifier.widthIn(max = maxWidth * 0.80f)
                             .testTag("message-bubble-${message.id}")
+                            .then(if (traceFocus) Modifier.onFocusChanged {
+                                println("WG_MESSAGE_FOCUS ${message.id} ${it.isFocused}")
+                            } else Modifier)
                             .onPreviewKeyEvent { event ->
+                                if (traceFocus) println("WG_MESSAGE_ANCHOR_KEY ${message.id} ${event.key} ${event.type}")
                                 if (event.type == KeyEventType.KeyDown &&
                                     (event.key == Key.Menu || (event.key == Key.F10 && event.isShiftPressed))
                                 ) { open(); true } else false

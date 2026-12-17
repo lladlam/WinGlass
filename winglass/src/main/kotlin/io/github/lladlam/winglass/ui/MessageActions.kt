@@ -3,6 +3,7 @@ package io.github.lladlam.winglass.ui
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,6 +28,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -34,6 +36,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.dropShadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -139,13 +143,23 @@ fun GlasmioMessageContextMenu(
     val sourceLayer = rememberGraphicsLayer()
     var source by remember { mutableStateOf<DesktopMessageSource?>(null) }
     var retained by remember { mutableStateOf<DesktopMessageSession?>(null) }
-    fun close(action: (() -> Unit)?) {
-        if (expanded && transition.requestClose(action)) currentExpandedChange(false)
+    val anchorFocus = remember { FocusRequester() }
+    var savedAnchorFocus by remember { mutableStateOf(false) }
+    var restoreOnExit by remember { mutableStateOf(false) }
+    fun close(action: (() -> Unit)?, viaEscape: Boolean = false) {
+        if (expanded && transition.requestClose(action)) {
+            // A chosen action may open a new dialog. Only keyboard dismissal
+            // returns the saved focus; mouse/outside closes do not steal it.
+            restoreOnExit = viaEscape && savedAnchorFocus
+            currentExpandedChange(false)
+        }
     }
 
     LaunchedEffect(expanded, source != null) {
+        if (expanded) restoreOnExit = false
         val liveSource = source
         if (expanded && liveSource != null && !transition.mounted) {
+            savedAnchorFocus = anchorFocus.saveFocusedChild()
             retained = DesktopMessageSession(
                 liveSource, actions.toList(), if (currentReaction != null) reactions.toList() else emptyList(),
                 shape, selectedReaction, currentMore != null,
@@ -154,9 +168,17 @@ fun GlasmioMessageContextMenu(
         if (expanded && liveSource == null) return@LaunchedEffect
         val keepPicker = retained?.showsPicker == true
         transition.animate(expanded, keepPicker)
-        if (!expanded) retained = null
+        if (!expanded) {
+            retained = null
+            if (restoreOnExit) {
+                restoreOnExit = false
+                // Let the obsolete focus scope leave before entering the source.
+                withFrameNanos { }
+                anchorFocus.restoreFocusedChild()
+            }
+        }
     }
-    Box(modifier
+    Box(modifier.focusRequester(anchorFocus).focusGroup()
         .onGloballyPositioned { coordinates ->
             if (!coordinates.isAttached) return@onGloballyPositioned
             val root = coordinates.findRootCoordinates()
@@ -188,7 +210,11 @@ fun GlasmioMessageContextMenu(
             captured.showsPicker, tailOnRight, px, pickerScale,
         )
     }
-    GlasmioOverlay(dismiss = { close(null) }.takeIf { expanded }, pane = "Message actions") {
+    GlasmioOverlay(
+        dismiss = { close(null) }.takeIf { expanded },
+        pane = "Message actions",
+        onEscapeDismiss = { close(null, viaEscape = true) },
+    ) {
         var overlayOrigin by remember { mutableStateOf<Offset?>(null) }
         Box(Modifier.fillMaxSize()
             .onGloballyPositioned { overlayOrigin = it.localToScreen(Offset.Zero).takeIf { pt -> pt.x.isFinite() && pt.y.isFinite() } }
@@ -269,7 +295,7 @@ fun GlasmioMessageContextMenu(
                 DesktopReactionPicker(
                     captured, transition, expanded, tailOnRight, tailX, pickerScale, backdrop,
                     Modifier.at(bar).requiredSize(with(density) { bar.width.toDp() }, with(density) { bar.height.toDp() }),
-                    onPick = { reaction -> close { currentReaction?.invoke(reaction) } },
+                    onPick = { reaction -> close(action = { currentReaction?.invoke(reaction) }) },
                     onMore = { currentMore?.let { close(it) } },
                 )
             }
