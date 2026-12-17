@@ -2,6 +2,7 @@
 package io.github.lladlam.winglass.ui
 
 import androidx.compose.runtime.Immutable
+import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -36,6 +37,12 @@ internal data class IosSheetLayout(
 
     /** The custom-detent resolver's maximum value excludes the bottom safe area. */
     val maximumDetentValue: Float get() = max(0f, containerHeight - fullTop - safeBottom)
+
+    /** Fitted sheets measure against the available window, not the animated viewport. */
+    fun fittedMeasureLimit(scale: Float): Float = (containerHeight - fullTop) * scale
+
+    /** Convert the physical measurement back to the anchor's natural coordinates. */
+    fun fittedNaturalHeight(measured: Int, scale: Float): Int = ceil(measured / scale).toInt()
 
     /** The resolver rounds the detent, then adds its bottom safe area back to the content bounds. */
     val mediumNaturalHeight: Float?

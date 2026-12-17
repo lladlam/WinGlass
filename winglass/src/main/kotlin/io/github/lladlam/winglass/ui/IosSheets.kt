@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -72,6 +71,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import io.github.lladlam.winglass.LocalGlassAppearance
+import io.github.lladlam.winglass.core.IosCardGroupSpacing
 import io.github.lladlam.winglass.core.IosTypography
 import io.github.lladlam.winglass.core.LocalGlassColors
 import io.github.lladlam.winglass.core.LocalGlassAppearance as LocalComponentGlassAppearance
@@ -238,6 +238,7 @@ fun GlasmioBottomSheet(
     prefersScrollingExpandsWhenScrolledToEdge: Boolean = true,
     topBarBlurProgress: Float = 0f,
     windowOverlay: (@Composable BoxScope.() -> Unit)? = null,
+    showDefaultTitle: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val dismiss by rememberUpdatedState(onDismissRequest)
@@ -291,7 +292,8 @@ fun GlasmioBottomSheet(
                     else IosSheetMotion.materialSpringSpec())
             }
             val panelWidth = with(density) { frame.visibleWidth.coerceAtLeast(1f).toDp() }
-            val panelHeight = with(density) { frame.visibleHeight.coerceAtLeast(1f).toDp() }
+            val measureHeight = if (contentSized) layout.fittedMeasureLimit(frame.scale) else frame.visibleHeight
+            val panelHeight = with(density) { measureHeight.coerceAtLeast(1f).toDp() }
             val drag = rememberDraggableState { amount -> sheetState.dragBy(amount) }
             val largest by rememberUpdatedState(anchors.large)
             val expandOnScroll by rememberUpdatedState(prefersScrollingExpandsWhenScrolledToEdge)
@@ -361,7 +363,10 @@ fun GlasmioBottomSheet(
                 Column(
                     Modifier.fillMaxWidth().windowInsetsPadding(contentInsets)
                         .onSizeChanged {
-                            if (contentSized && it.height > 0 && (fitHeight == 0 || !sheetState.isDragging)) fitHeight = it.height
+                            if (contentSized && it.height > 0 && (fitHeight == 0 || !sheetState.isDragging)) {
+                                val naturalHeight = layout.fittedNaturalHeight(it.height, frame.scale)
+                                if (naturalHeight != fitHeight) fitHeight = naturalHeight
+                            }
                         },
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
@@ -378,11 +383,14 @@ fun GlasmioBottomSheet(
                             },
                         contentAlignment = Alignment.Center,
                     ) {
-                        Box(Modifier.size(36.dp, 5.dp).background(LocalGlassColors.current.tertiaryContent, ConvexCapsule))
+                        Box(Modifier.size(60.dp, 4.dp).background(
+                            LocalGlassColors.current.tertiaryContent.copy(alpha = .55f), ConvexCapsule,
+                        ))
                     }
                     val nested = if (fullScreen) Modifier else Modifier.desktopSheetScrollInput(scrollConnection).nestedScroll(scrollConnection)
                     if (topBar != null && !contentSized) {
-                        DesktopSheetScrollingBody(topBar, topBarBlurProgress, headerHitPlane, nested, rebound, bodyContent)
+                        DesktopSheetScrollingBody(topBar, topBarBlurProgress, headerHitPlane, nested, rebound,
+                            hasCustomBackground = contentBackground != null, content = bodyContent)
                     } else {
                         if (topBar != null) {
                             val blurProgress = topBarBlurProgress.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
@@ -399,7 +407,9 @@ fun GlasmioBottomSheet(
                                     CompositionLocalProvider(LocalDesktopSheetLens provides null) { topBar() }
                                 }
                             }
-                        } else if (title.isNotEmpty()) Text(title, Modifier.padding(bottom = 8.dp), style = IosTypography.headline)
+                        } else if (showDefaultTitle && title.isNotEmpty()) {
+                            Text(title, Modifier.padding(bottom = 8.dp), style = IosTypography.headline)
+                        }
                         Column(Modifier.fillMaxWidth().then(nested), content = bodyContent)
                     }
                 }
@@ -421,6 +431,7 @@ private fun DesktopSheetScrollingBody(
     headerHitPlane: Modifier,
     nested: Modifier,
     rebound: DesktopSheetContentOverscroll,
+    hasCustomBackground: Boolean,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val density = LocalDensity.current
@@ -429,12 +440,17 @@ private fun DesktopSheetScrollingBody(
     val reveal = if (progress.isFinite()) progress.coerceIn(0f, 1f) else 0f
     val sheet = LocalDesktopSheetMaterial.current
     val chrome = sheet?.chromePlate?.takeIf { sheet.vibrancy > 0f }
-    val band = if (chrome != null && reveal > .001f && header > 0.dp)
+    // The large detent is opaque behind the sheet, not between the toolbar and
+    // its own rows. Reconstruct the solid base inside this bounded strip; do
+    // not turn the underlying window capture or a full-size buffer back on.
+    val plainOpaqueBase = if (chrome == null && sheet != null && !hasCustomBackground &&
+        LocalComponentGlassAppearance.current.usesRefraction) desktopSheetPlateColor(sheet.dark, 0f) else null
+    val band = if ((chrome != null || plainOpaqueBase != null) && reveal > .001f && header > 0.dp)
         rememberSheetScrollBand(rebound) else null
     Box(Modifier.fillMaxWidth()) {
         CompositionLocalProvider(LocalGlasmioSheetContentPadding provides PaddingValues(top = header)) {
             Column(Modifier.fillMaxWidth().heightIn(min = header)
-                .then(if (band != null && chrome != null) Modifier.desktopSheetScrollEdge(band, chrome, header, reveal)
+                .then(if (band != null) Modifier.desktopSheetScrollEdge(band, chrome, header, reveal, plainOpaqueBase)
                     else Modifier).then(nested), content = content)
         }
         Box(Modifier.fillMaxWidth().onSizeChanged { if (it.height > 0) measuredHeaderPx = it.height }) {
@@ -442,7 +458,7 @@ private fun DesktopSheetScrollingBody(
             if (reveal > .001f) {
                 val surface = Modifier.matchParentSize()
                 val fill = LocalGlassColors.current.elevatedBackground
-                Box(surface.background(if (chrome == null) fill else fill.copy(alpha = .26f * reveal)))
+                Box(surface.background(if (band == null) fill.copy(alpha = reveal) else fill.copy(alpha = .26f * reveal)))
             }
             GlasmioBackdropProvider(band?.chromeBackdrop ?: chrome ?: emptyBackdrop()) {
                 CompositionLocalProvider(LocalDesktopSheetLens provides null) { topBar() }
@@ -468,7 +484,7 @@ fun GlasmioSheetCardList(
     contentPadding: PaddingValues = PaddingValues(16.dp),
     content: LazyListScope.() -> Unit,
 ) = LazyColumn(modifier.fillMaxWidth(), state = state, contentPadding = contentPadding,
-    verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
+    verticalArrangement = Arrangement.spacedBy(IosCardGroupSpacing), content = content)
 
 @Composable
 fun GlasmioActionSheet(
@@ -492,20 +508,48 @@ fun GlasmioActionSheetContent(actions: List<GlasmioAlertButtonSpec>, modifier: M
     }
 }
 
+/** Sheet header and grouped action rows from Glasmio c0c1950 (Apache-2.0). */
+@Composable
+fun GlasmioActionSheetContent(
+    title: String,
+    modifier: Modifier = Modifier,
+    message: String? = null,
+    showHandle: Boolean = false,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val colors = LocalGlassColors.current
+    CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides colors.content) {
+        Column(
+            modifier.fillMaxWidth().padding(horizontal = 16.dp)
+                .padding(top = if (showHandle) 4.dp else 18.dp, bottom = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (showHandle) {
+                Box(Modifier.fillMaxWidth().height(12.dp), contentAlignment = Alignment.TopCenter) {
+                    Box(Modifier.size(58.dp, 4.dp).background(colors.tertiaryContent.copy(alpha = .55f), ConvexCapsule))
+                }
+            }
+            Column(Modifier.padding(horizontal = 8.dp)) {
+                Text(title, style = IosTypography.headline, color = colors.content)
+                if (message != null) {
+                    Text(message, Modifier.padding(top = 3.dp), style = IosTypography.subheadline, color = colors.secondaryContent)
+                }
+            }
+            GlasmioGroupedList(content = content)
+        }
+    }
+}
+
 @Composable
 fun GlasmioSheetTopToolbar(
     title: String, modifier: Modifier = Modifier,
     navigation: @Composable () -> Unit = {}, actions: @Composable () -> Unit = {},
-) {
-    Row(
-        modifier.fillMaxWidth().heightIn(min = 46.dp).padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        navigation()
-        Text(title, Modifier.weight(1f), style = IosTypography.headline)
-        actions()
-    }
-}
+) = GlasmioTopBar(
+    title = title,
+    modifier = modifier.offset(y = (-5).dp),
+    navigation = { navigation() },
+    actions = { actions() },
+)
 
 @Composable
 fun GlasmioSheetButton(

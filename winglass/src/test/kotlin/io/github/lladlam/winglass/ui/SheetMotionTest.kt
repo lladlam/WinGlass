@@ -257,6 +257,22 @@ class SheetMotionTest {
         }
     }
 
+    @Test fun fittedDesktopContentMeasuresIndependentlyOfAnAnimatedNarrowPlatter() {
+        val layout = IosSheetLayout.page(520f, 650f, 0f, 0f, 0f, 0f, 0f, 1f, false, false)
+        val measured = 246
+        val scaleGuess = layout.frame(layout.containerHeight, layout.fullTop, false).scale
+        val computed = layout.fittedNaturalHeight(measured, scaleGuess)
+        val settled = layout.anchors(skipPartiallyExpanded = true, fitContentHeight = computed.toFloat())
+        val hidden = layout.frame(settled.hidden, settled.large, false)
+        val visible = layout.frame(settled.large, settled.large, false)
+        assertEquals(IosSheetPlacement.Bottom, layout.placement)
+        assertEquals(0f, visible.capsularProgress, 0f)
+        assertEquals(computed, layout.fittedNaturalHeight(measured, visible.scale))
+        assertEquals(layout.fittedMeasureLimit(hidden.scale), layout.fittedMeasureLimit(visible.scale), 0f)
+        assertTrue(layout.fittedMeasureLimit(hidden.scale) > 600f)
+        assertTrue(visible.visibleHeight >= measured && visible.visibleHeight < measured + 1f)
+    }
+
     @Test fun fittedShortPanelKeepsItsFloatingFrameAndCompactHeightDropsMedium() {
         val layout = IosSheetLayout(1125f, 2436f, fullTop = 150f, safeBottom = 102f, density = 3f)
         val fitted = layout.anchors(skipPartiallyExpanded = true, fitContentHeight = 600f)

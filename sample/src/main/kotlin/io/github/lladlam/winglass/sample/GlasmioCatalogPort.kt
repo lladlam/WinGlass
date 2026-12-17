@@ -878,47 +878,93 @@ private fun portSceneTitle(
 }
 
 @Composable private fun PortSheets() {
-    var sheet by remember { mutableStateOf(false) }
-    var actions by remember { mutableStateOf(false) }
-    var notifications by remember { mutableStateOf(true) }
-    var text by remember { mutableStateOf("") }
+    var sheet by rememberSaveable { mutableStateOf(false) }
+    var actionSheet by rememberSaveable { mutableStateOf(false) }
+    var checked by rememberSaveable { mutableStateOf(true) }
+    var sheetText by rememberSaveable { mutableStateOf("") }
+    val sheetListState = rememberLazyListState()
+    val sheetEdgeProgress = rememberGlasmioHeaderScrollEdgeState(sheetListState)
     GlasmioGroupedList {
         GlasmioListRow("Sheet", showTopSeparator = false, onClick = { sheet = true })
-        GlasmioListRow("Action Sheet", onClick = { actions = true })
+        GlasmioListRow("Action Sheet", onClick = { actionSheet = true })
     }
-    GlasmioBottomSheet(visible = sheet, skipPartiallyExpanded = false, onDismissRequest = { sheet = false },
-        title = "Sheet") {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                item { GlasmioGroupedList { GlasmioTextField(text, { text = it }, placeholder = "Enter text") } }
-                item {
-                    GlasmioGroupedList {
-                        GlasmioSwitchPreference(title = { Text("Notifications") }, checked = notifications,
-                            onCheckedChange = { notifications = it }, showTopSeparator = false)
-                        GlasmioListRow("Privacy", systemName = "lock")
-                        GlasmioListRow("Appearance", systemName = "circle.lefthalf.filled")
+    GlasmioSheetScrollSource(sheetListState) {
+        GlasmioBottomSheet(
+            visible = sheet,
+            title = "Sheet",
+            skipPartiallyExpanded = false,
+            onDismissRequest = { sheet = false },
+            topBarBlurProgress = sheetEdgeProgress.value,
+            topBar = {
+                GlasmioSheetTopToolbar("Sheet", actions = {
+                    GlasmioSheetToolbarButton(onClick = { sheet = false }) { SfIcon("xmark", "Close") }
+                })
+            },
+        ) {
+            val sheetPadding = LocalGlasmioSheetContentPadding.current
+            val doneHeight = GlasmioButtonDefaults.LargeHeight
+            val footerPadding = 16.dp
+            val bottomInset = sheetPadding.calculateBottomPadding()
+            Box(Modifier.fillMaxWidth().weight(1f)) {
+                GlasmioSheetCardList(
+                    Modifier.fillMaxSize(),
+                    state = sheetListState,
+                    contentPadding = PaddingValues(
+                        start = 16.dp,
+                        top = sheetPadding.calculateTopPadding() + 8.dp,
+                        end = 16.dp,
+                        bottom = bottomInset + doneHeight + footerPadding * 2,
+                    ),
+                ) {
+                    item {
+                        GlasmioGroupedList {
+                            GlasmioTextField(
+                                value = sheetText,
+                                onValueChange = { sheetText = it },
+                                placeholder = "Enter text",
+                            )
+                        }
+                    }
+                    item {
+                        GlasmioGroupedList {
+                            GlasmioSwitchPreference(
+                                title = { GlasmioListRowText("Notifications", modifier = Modifier.fillMaxWidth()) },
+                                checked = checked,
+                                onCheckedChange = { checked = it },
+                                showTopSeparator = false,
+                            )
+                            GlasmioListRow("Privacy", systemName = "lock", onClick = {})
+                            GlasmioListRow("Appearance", systemName = "circle.lefthalf.filled", onClick = {})
+                        }
+                    }
+                    item {
+                        GlasmioGroupedList {
+                            repeat(20) { index ->
+                                GlasmioListRow("Item ${index + 1}", subtitle = if (index % 5 == 0) "Subtitle" else null,
+                                    showTopSeparator = index > 0, onClick = {})
+                            }
+                        }
                     }
                 }
-                item {
-                    GlasmioGroupedList { repeat(20) { i ->
-                        GlasmioListRow("Item ${i + 1}", subtitle = if (i % 5 == 0) "Subtitle" else null,
-                            showTopSeparator = i > 0)
-                    } }
+                GlasmioButton(
+                    onClick = { sheet = false },
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                        .padding(bottom = bottomInset + footerPadding)
+                        .padding(horizontal = footerPadding)
+                        .fillMaxWidth(),
+                    emphasis = GlassEmphasis.Prominent,
+                    size = GlasmioButtonSize.Large,
+                ) {
+                    Text("Done")
                 }
             }
-            GlasmioButton({ sheet = false }, Modifier.fillMaxWidth(), emphasis = GlassEmphasis.Prominent,
-                size = GlasmioButtonSize.Large) { Text("Done") }
         }
     }
-    GlasmioBottomSheet(visible = actions, fitContent = true, onDismissRequest = { actions = false }, title = "Actions") {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Choose an action", style = IosTypography.subheadline)
-            GlasmioGroupedList {
-                GlasmioListRow("Share", systemName = "square.and.arrow.up", showTopSeparator = false,
-                    onClick = { actions = false })
-                GlasmioListRow("Duplicate", systemName = "plus.square.on.square", onClick = { actions = false })
-                GlasmioListRow("Cancel", onClick = { actions = false })
-            }
+    GlasmioBottomSheet(visible = actionSheet, fitContent = true, title = "Actions", showDefaultTitle = false, onDismissRequest = { actionSheet = false }) {
+        GlasmioActionSheetContent("Actions", message = "Choose an action") {
+            GlasmioListRow("Share", systemName = "square.and.arrow.up", showTopSeparator = false, onClick = { actionSheet = false })
+            GlasmioListRow("Duplicate", systemName = "plus.square.on.square", onClick = { actionSheet = false })
+            GlasmioListRow("Cancel", onClick = { actionSheet = false })
         }
     }
 }

@@ -249,9 +249,10 @@ internal fun rememberSheetScrollBand(rebound: DesktopSheetContentOverscroll): Sh
 
 internal fun Modifier.desktopSheetScrollEdge(
     band: SheetScrollBand,
-    backdrop: Backdrop,
+    backdrop: Backdrop?,
     header: Dp,
     reveal: Float,
+    solidBase: Color? = null,
 ): Modifier = nestedScroll(band.scrollObserver).onGloballyPositioned(band::locate).drawWithContent {
     // A LazyColumn can scroll by updating its own retained layer, without
     // redrawing this enclosing strip. Consume no motion, only observe it.
@@ -260,7 +261,8 @@ internal fun Modifier.desktopSheetScrollEdge(
     val w = size.width.roundToInt()
     val h = desktopSheetScrollBand(size.height, headerPx, desktopSheetScrollCaptureGuard.toPx())
     val coords = band.coordinates
-    if (w <= 0 || h <= 0 || w.toLong() * h > 2_097_152L || !backdrop.canRead(coords)) {
+    val source = backdrop?.takeIf { it.canRead(coords) }
+    if (w <= 0 || h <= 0 || w.toLong() * h > 2_097_152L || (source == null && solidBase == null)) {
         band.clearFrame()
         drawContent()
         return@drawWithContent
@@ -276,7 +278,8 @@ internal fun Modifier.desktopSheetScrollEdge(
     try {
         drawContext.canvas = offscreen
         clipRect(bottom = height) {
-            with(backdrop) { drawBackdrop(this@drawWithContent, coords) }
+            if (source != null) with(source) { drawBackdrop(this@drawWithContent, coords) }
+            else if (solidBase != null) drawRect(solidBase, size = Size(w.toFloat(), height))
             val mask = Brush.verticalGradient(
                 colors = listOf(Color.White.copy(alpha = desktopSheetScrollMaskStart(reveal)), Color.White),
                 endY = headerPx,
