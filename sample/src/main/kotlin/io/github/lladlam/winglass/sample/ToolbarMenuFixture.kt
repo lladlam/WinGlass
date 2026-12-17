@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package io.github.lladlam.winglass.sample
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,6 +18,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
@@ -30,10 +33,25 @@ import io.github.lladlam.winglass.scaffold.GlasmioToolbarActionStyle
 import io.github.lladlam.winglass.ui.*
 
 @Composable
-internal fun ToolbarMenuFixture(dark: Boolean, rtl: Boolean, reduced: Boolean, separated: Boolean) {
+internal fun ToolbarMenuFixture(
+    dark: Boolean, rtl: Boolean, reduced: Boolean, separated: Boolean, stripes: Boolean = false,
+) {
     CompositionLocalProvider(LocalLayoutDirection provides if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr) {
         GlasmioTheme(isDark = dark, appearance = GlassAppearance(reduceTransparency = reduced)) {
-            GlasmioBackdropHost(sampledColor = if (dark) Color(0xff242039) else Color(0xffe6ebf4), modifier = Modifier.fillMaxSize()) {
+            GlasmioBackdropHost(Modifier.fillMaxSize(), sampledContent = {
+                Canvas(Modifier.fillMaxSize()) {
+                    drawRect(if (dark) Color(0xff242039) else Color(0xffe6ebf4))
+                    if (stripes) {
+                        val i = 22.dp.toPx()
+                        for (c in 0..(size.width / i).toInt()) {
+                            drawRect(
+                                if (dark) Color(0xff8c7896) else Color(0xff385977),
+                                Offset(c * i, 0f), Size(i * .36f, size.height),
+                            )
+                        }
+                    }
+                }
+            }) {
                 var expanded by remember { mutableStateOf(false) }
                 var result by remember { mutableStateOf("Ready") }
                 val anchor = rememberGlasmioMenuAnchorState()

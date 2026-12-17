@@ -93,10 +93,13 @@ internal class DesktopMenuPortalBuffers(
         geometry: DesktopMenuGeometry,
         transform: DesktopMenuContentTransform,
         alpha: Float,
-        blurPx: Float = geometry.frame.portalBlur + geometry.frame.contentBlur,
+        blurPx: Float = geometry.frame.portalBlur * geometry.extraMenuLensWeight + geometry.frame.contentBlur,
         gaussian: DesktopMenuGaussianCache? = null,
     ) {
         if (alpha < .004f || scope.size.width <= 0f || scope.size.height <= 0f) return
+        val lensWeight = geometry.extraMenuLensWeight
+        val lensAmount = geometry.frame.lensAmount * lensWeight
+        val lensHeight = geometry.frame.lensHeight * lensWeight
         val physicalBlur = blurPx.coerceIn(0f, 16f)
         val sx = transform.scale.x
         val sy = transform.scale.y
@@ -139,10 +142,10 @@ internal class DesktopMenuPortalBuffers(
         val a = geometry.paintBounds
         val o = transform.topLeft
         val dest = org.jetbrains.skia.Rect.makeLTRB(
-            maxOf((a.left - o.x) / sx, -px.toFloat() - kotlin.math.abs(geometry.frame.lensAmount) / sx),
-            maxOf((a.top - o.y) / sy, -py.toFloat() - kotlin.math.abs(geometry.frame.lensAmount) / sy),
-            minOf((a.right - o.x) / sx, scope.size.width + px + kotlin.math.abs(geometry.frame.lensAmount) / sx),
-            minOf((a.bottom - o.y) / sy, scope.size.height + py + kotlin.math.abs(geometry.frame.lensAmount) / sy),
+            maxOf((a.left - o.x) / sx, -px.toFloat() - kotlin.math.abs(lensAmount) / sx),
+            maxOf((a.top - o.y) / sy, -py.toFloat() - kotlin.math.abs(lensAmount) / sy),
+            minOf((a.right - o.x) / sx, scope.size.width + px + kotlin.math.abs(lensAmount) / sx),
+            minOf((a.bottom - o.y) / sy, scope.size.height + py + kotlin.math.abs(lensAmount) / sy),
         )
         filtered.makeImageSnapshot().use { image ->
             image.makeShader(FilterTileMode.DECAL, FilterTileMode.DECAL, SamplingMode.LINEAR).use { texture ->
@@ -156,7 +159,7 @@ internal class DesktopMenuPortalBuffers(
                     builder.uniform("contentOrigin", o.x, o.y)
                     builder.uniform("contentScale", sx, sy)
                     builder.uniform("padding", px.toFloat(), py.toFloat())
-                    builder.uniform("portal", geometry.frame.lensHeight, geometry.frame.lensAmount, alpha, 0f)
+                    builder.uniform("portal", lensHeight, lensAmount, alpha, 0f)
                     builder.makeShader().use { shader ->
                         Paint().use { paint ->
                             paint.shader = shader

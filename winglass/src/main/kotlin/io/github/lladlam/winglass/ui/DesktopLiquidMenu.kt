@@ -38,15 +38,13 @@ import io.github.lladlam.winglass.DesktopMenuAnchorPortal
 import io.github.lladlam.winglass.DesktopMenuGaussianCache
 import io.github.lladlam.winglass.DesktopMenuGeometry
 import io.github.lladlam.winglass.ToolbarMenuOutline
-import io.github.lladlam.winglass.DesktopOptics
+import io.github.lladlam.winglass.menuFaceOptics
+import io.github.lladlam.winglass.menuMaterialProgress
 import io.github.lladlam.winglass.core.LocalGlassColors
 import io.github.lladlam.winglass.drawGlass
 import io.github.lladlam.winglass.drawDesktopMenuShadow
 import io.github.lladlam.winglass.glass.LiquidMenuMorphMotion
-import io.github.lladlam.winglass.glass.NavigationGlassMaterial
-import io.github.lladlam.winglass.glass.navigationGlassGeometryProfile
 import io.github.lladlam.winglass.glass.regularGlassDiffusionFaceFill
-import io.github.lladlam.winglass.glass.regularGlassDiffusionFillWeights
 import io.github.lladlam.winglass.glass.render.Backdrop
 import io.github.lladlam.winglass.core.LocalGlassAppearance
 import kotlin.math.roundToInt
@@ -228,22 +226,11 @@ internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawDesktopMenuFac
     shadowAlpha: Float = 1f,
 ) {
     val m = g.frame
-    drawDesktopMenuShadow(g, shadowAlpha)
+    drawDesktopMenuShadow(g, shadowAlpha * g.menuMaterialProgress)
     val source = frame?.sourceCoordinates
     val shader = frame?.shader
     if (coord?.isAttached == true && source?.isAttached == true && shader != null) {
-        val p = navigationGlassGeometryProfile(m.bounds.size.minDimension / density, NavigationGlassMaterial.RegularMedium)
-        val optics = DesktopOptics(
-            (p.innerHeight * density + m.lensHeight).coerceAtLeast(.001f),
-            -p.innerAmount * density + m.lensAmount,
-            p.outerHeight * density, p.outerAmount * density, .6f,
-            p.mainBlurDistance0, p.mainBlurAlpha0, p.mainBlurAlpha1,
-            p.blurRadius * density + m.portalBlur, p.blurRadius * density * 1.6f,
-            regularGlassDiffusionFillWeights(if (dark) 1f else 0f, 1f, diffusion),
-            if (dark) 1.3f else 1.2f, if (dark) .125f else .4f,
-            if (dark) 1.125f else 1.03f, if (dark) .65f else 0f,
-            dark, false,
-        )
+        val optics = g.menuFaceOptics(density, dark, diffusion)
         drawGlass(shader, source, coord, 0f, 0f, 0f, regularGlassDiffusionFaceFill(dark, diffusion),
             optics = optics, allowOuterStroke = true, frame = frame, menu = g, menuGaussian = gaussian.update(g))
     } else {

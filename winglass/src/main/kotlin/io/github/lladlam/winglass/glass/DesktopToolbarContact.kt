@@ -27,7 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.geometry.Offset
 import io.github.lladlam.winglass.DesktopToolbarAffine
 import kotlin.math.ceil
-import io.github.lladlam.winglass.DesktopOptics
+import io.github.lladlam.winglass.desktopToolbarContactOptics
 import io.github.lladlam.winglass.DesktopToolbarGroup
 import io.github.lladlam.winglass.ToolbarContactPress
 import io.github.lladlam.winglass.strongestToolbarPress
@@ -142,15 +142,8 @@ internal fun DesktopToolbarContactHost(
                     val pose = pulse?.pose((run.maxOf { it.right } - run.minOf { it.left }) / density, thickness / density)
                         ?: DesktopToolbarContour()
                     val rim = desktopToolbarPulseRects(run, pose, density, layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl)
-                    val p = navigationGlassGeometryProfile(thickness / density, NavigationGlassMaterial.RegularSmall)
                     val dark = colors.isDark
-                    val strength = if (appearance.usesRefraction) -p.innerAmount * density else 0f
-                    val optics = DesktopOptics(p.innerHeight * density, strength, p.outerHeight * density,
-                        p.outerAmount * density, if (strength != 0f) .6f else 0f,
-                        p.mainBlurDistance0, p.mainBlurAlpha0, p.mainBlurAlpha1, p.blurRadius * density,
-                        p.blurRadius * density * 1.6f, regularGlassDiffusionFillWeights(if (dark) 1f else 0f, 1f, diffusion),
-                        if (dark) 1.3f else 1.2f, if (dark) .125f else .4f, if (dark) 1.125f else 1.03f,
-                        if (dark) .4f else 0f, dark, false)
+                    val optics = desktopToolbarContactOptics(thickness, density, dark, diffusion, appearance.usesRefraction)
                     drawGlass(sampled, source, host, 0f, 0f, 0f, regularGlassDiffusionFaceFill(dark, diffusion),
                         optics = optics, allowOuterStroke = true, frame = frame,
                         toolbar = DesktopToolbarUnion(rim, if (rim.size > 1) smoothing else 0f,

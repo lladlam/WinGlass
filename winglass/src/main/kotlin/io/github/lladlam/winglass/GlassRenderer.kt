@@ -157,13 +157,7 @@ internal fun DrawScope.drawGlass(
                 builder.uniform("mipScale${index + 1}",
                     level.width.toFloat() / src.width, level.height.toFloat() / src.height)
             }
-            builder.uniform("lens", 1f / native.innerHeight, native.innerAmount,
-                1f / native.outerHeight, native.outerAmount)
-            builder.uniform("frosting", native.blurRadius, native.blurDistance, native.blurAlpha0, native.blurAlpha1)
-            builder.uniform("fillRecipe", native.fillRadius, native.fillWeights.darken,
-                native.fillWeights.lighten, native.fillWeights.normal)
-            builder.uniform("outerOpacity", native.outerOpacity)
-            builder.uniform("faceResponse", native.saturation, native.black, native.white, native.luminanceRollOff)
+            builder.bindDesktopOptics(native)
         } else {
             builder.uniform("corner", corner)
             builder.uniform("blur", blur)
@@ -184,6 +178,16 @@ internal fun DrawScope.drawGlass(
         }
     }
     return native != null && controlContent != null && menu == null && toolbar == null
+}
+
+internal fun RuntimeShaderBuilder.bindDesktopOptics(native: DesktopOptics) {
+    uniform("lens", 1f / native.innerHeight, native.innerAmount,
+        1f / native.outerHeight, native.outerAmount)
+    uniform("frosting", native.blurRadius, native.blurDistance, native.blurAlpha0, native.blurAlpha1)
+    uniform("fillRecipe", native.fillRadius, native.fillWeights.darken,
+        native.fillWeights.lighten, native.fillWeights.normal)
+    uniform("outerOpacity", native.outerOpacity)
+    uniform("faceResponse", native.saturation, native.black, native.white, native.luminanceRollOff)
 }
 
 private const val GlassUniforms = """
