@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -96,6 +98,7 @@ import io.github.lladlam.winglass.core.GlasmioTheme
 import io.github.lladlam.winglass.core.GlassAppearance
 import io.github.lladlam.winglass.core.IosTypography
 import io.github.lladlam.winglass.core.IosPageHorizontalPadding
+import io.github.lladlam.winglass.core.IosCardGroupSpacing
 import io.github.lladlam.winglass.core.LocalGlassColors
 import io.github.lladlam.winglass.rememberGlasmioTextStyles
 import io.github.lladlam.winglass.geometry.ContinuousRoundedRectangle
@@ -610,7 +613,7 @@ private fun portSceneTitle(
     // bleed through a second screen's content during the spring or predictive preview.
     Box(Modifier.fillMaxSize().background(LocalGlassColors.current.groupedBackground)) {
         when (active) {
-            "Home" -> PortPage("Glasmio") { PortHome(open) }
+            "Home" -> PortHome(open)
             "Search" -> PortPage("Search", back) { PortSearch(open) }
             "Settings" -> PortPage("Settings") { PortSettings(prefs, update, open) }
             "About" -> PortPage("About") { PortAbout() }
@@ -676,10 +679,55 @@ private fun portSceneTitle(
     }
 }
 
+// Glasmio Catalog at c0c1950: the header and stable, equal-height rows share one scroll owner.
 @Composable private fun PortHome(open: (String) -> Unit) {
+    val scroll = rememberLazyListState()
     val colors = LocalGlassColors.current
     val fontScale = LocalDensity.current.fontScale
-    Text("A little depth. A lighter touch.", style = IosTypography.subheadline, color = colors.secondaryContent)
+    BoxWithConstraints(Modifier.fillMaxSize().testTag("component-catalog")) {
+        val columns = when {
+            maxWidth < 360.dp || fontScale > 1.3f -> 1
+            maxWidth >= 720.dp -> 3
+            else -> 2
+        }
+        val rows = remember(columns) { portCatalogEntries.drop(1).chunked(columns) }
+        GlasmioPinnedListPage(
+            title = "Glasmio", modifier = Modifier.portObservedScroll(scroll),
+            listState = scroll, verticalArrangement = Arrangement.spacedBy(IosCardGroupSpacing),
+        ) {
+            item(key = "catalog-intro") {
+                Text("A little depth. A lighter touch.", style = IosTypography.subheadline,
+                    color = colors.secondaryContent, modifier = Modifier.padding(horizontal = 4.dp))
+            }
+            item(key = "catalog-materials") { PortHomeMaterials(open) }
+            item(key = "catalog-heading") {
+                Text("Explore components", style = IosTypography.headline,
+                    modifier = Modifier.padding(start = 4.dp, top = 8.dp))
+            }
+            items(rows, key = { it.first().route }, contentType = { "catalog-row" }) { row ->
+                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    row.forEach { entry ->
+                        GlasmioCard(Modifier.weight(1f).fillMaxHeight().heightIn(min = 124.dp)
+                            .testTag("catalog-${entry.route}"), onClick = { open(entry.route) }) {
+                            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                SfIcon(entry.icon, null, size = 25.dp, tint = colors.accent)
+                                Spacer(Modifier.height(7.dp))
+                                Text(entry.title, style = IosTypography.headline)
+                                Text(entry.subtitle, style = IosTypography.caption1, color = colors.secondaryContent)
+                            }
+                        }
+                    }
+                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        }
+    }
+}
+
+@Composable private fun PortHomeMaterials(open: (String) -> Unit) {
+    val colors = LocalGlassColors.current
+    val fontScale = LocalDensity.current.fontScale
     GlassBackdropHost(
         Modifier.fillMaxWidth().height(172.dp * fontScale.coerceAtLeast(1f))
             .clip(ContinuousRoundedRectangle(28.dp)).testTag("catalog-materials-preview"),
@@ -704,28 +752,6 @@ private fun portSceneTitle(
             }
         },
     )
-    Text("Explore components", style = IosTypography.headline)
-    BoxWithConstraints(Modifier.fillMaxWidth().testTag("component-catalog")) {
-        val columns = when { maxWidth < 360.dp || fontScale > 1.3f -> 1; maxWidth >= 720.dp -> 3; else -> 2 }
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            portCatalogEntries.drop(1).chunked(columns).forEach { row ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    row.forEach { entry ->
-                        GlasmioCard(Modifier.weight(1f).heightIn(min = 124.dp).testTag("catalog-${entry.route}"),
-                            onClick = { open(entry.route) }) {
-                            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                                SfIcon(entry.icon, null, size = 25.dp, tint = colors.accent)
-                                Spacer(Modifier.height(7.dp))
-                                Text(entry.title, style = IosTypography.headline)
-                                Text(entry.subtitle, style = IosTypography.caption1, color = colors.secondaryContent)
-                            }
-                        }
-                    }
-                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
-                }
-            }
-        }
-    }
 }
 
 @Composable private fun ColumnScope.PortAdaptiveSidebarBody(
