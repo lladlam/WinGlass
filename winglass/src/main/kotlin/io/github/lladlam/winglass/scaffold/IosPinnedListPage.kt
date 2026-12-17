@@ -195,14 +195,23 @@ fun rememberGlasmioHeaderCollapse(
     enterBreakpoint: Dp = GlasmioHeaderCollapseDefaults.EnterBreakpoint,
     exitBreakpoint: Dp = GlasmioHeaderCollapseDefaults.ExitBreakpoint,
     animationSpec: AnimationSpec<Float> = GlasmioHeaderCollapseDefaults.Spring,
-): Float = rememberBreakpointCollapse(
+): Float = rememberGlasmioHeaderCollapseState(state, enterBreakpoint, exitBreakpoint, animationSpec).value
+
+/** Grid counterpart of [rememberGlasmioHeaderCollapseState] without a composition-time animation read. */
+@Composable
+fun rememberGlasmioHeaderCollapseState(
+    state: LazyGridState,
+    enterBreakpoint: Dp = GlasmioHeaderCollapseDefaults.EnterBreakpoint,
+    exitBreakpoint: Dp = GlasmioHeaderCollapseDefaults.ExitBreakpoint,
+    animationSpec: AnimationSpec<Float> = GlasmioHeaderCollapseDefaults.Spring,
+): State<Float> = rememberBreakpointCollapse(
     stateKey = state,
     firstVisibleItemIndex = { state.firstVisibleItemIndex },
     firstVisibleItemScrollOffset = { state.firstVisibleItemScrollOffset },
     enterBreakpoint = enterBreakpoint,
     exitBreakpoint = exitBreakpoint,
     animationSpec = animationSpec,
-).value
+)
 
 @Composable
 private fun rememberBreakpointCollapse(

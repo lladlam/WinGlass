@@ -641,7 +641,7 @@ private fun portSceneTitle(
             "Adaptive Glass" -> GlasmioAdaptiveMaterialsDemo()
             "Controls" -> PortPage("Controls", back) { GlasmioControlsDemo() }
             "Navigation" -> GlasmioNavigationDemo(back)
-            "Lists" -> PortBoundedPage("Lists", back) { GlasmioListDemo() }
+            "Lists" -> GlasmioListDemo(back)
             "Menus" -> PortBoundedPage("Menus", back) {
                 GlasmioMenusDemo(prefs.dark) { update(prefs.copy(dark = it)) }
             }
