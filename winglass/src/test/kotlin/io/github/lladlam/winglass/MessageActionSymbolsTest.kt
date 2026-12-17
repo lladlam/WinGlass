@@ -6,6 +6,11 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class MessageActionSymbolsTest {
+    @Test fun moreReactionsUsesASmilingFaceRatherThanPlaceholder() {
+        val icon = MaterialGlasmioIconResolver.resolve("face.smiling")
+        assertEquals("Filled.SentimentSatisfiedAlt", icon.name)
+    }
+
     @Test fun messageActionsDoNotCollapseToSharedPlaceholder() {
         val symbols = listOf("arrowshape.turn.up.left", "document.on.clipboard", "pin", "pin.slash", "pencil", "trash")
         val icons = symbols.map(MaterialGlasmioIconResolver::resolve)

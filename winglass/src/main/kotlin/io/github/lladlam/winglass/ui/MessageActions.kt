@@ -1,6 +1,7 @@
 package io.github.lladlam.winglass.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,6 +26,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -34,7 +36,9 @@ import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.clipPath
@@ -52,6 +56,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -63,6 +69,7 @@ import io.github.lladlam.winglass.glass.GlassSurface
 import io.github.lladlam.winglass.glass.LocalBlurBackdrop
 import io.github.lladlam.winglass.glass.NavigationGlassMaterial
 import io.github.lladlam.winglass.glass.render.Backdrop
+import io.github.lladlam.winglass.icons.SfIcon
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -141,7 +148,7 @@ fun GlasmioMessageContextMenu(
             )
         }
         if (expanded && liveSource == null) return@LaunchedEffect
-        val keepPicker = !retained?.reactions.isNullOrEmpty()
+        val keepPicker = retained?.showsPicker == true
         transition.animate(expanded, keepPicker)
         if (!expanded) retained = null
     }
@@ -186,6 +193,8 @@ fun GlasmioMessageContextMenu(
                 drawContent()
             }
             .testTag("messageContextScrim"),
+            // Placement uses screen-space rectangles, even when content reads RTL.
+            contentAlignment = AbsoluteAlignment.TopLeft,
         ) {
             val origin = overlayOrigin ?: return@Box
             fun Modifier.at(rect: Rect) = absoluteOffset {
@@ -209,6 +218,7 @@ fun GlasmioMessageContextMenu(
                     scaleX = (1f + (placement.previewScale - 1f) * p).coerceAtLeast(.001f)
                     scaleY = scaleX
                 },
+                contentAlignment = AbsoluteAlignment.TopLeft,
             ) {
                 Box(Modifier.absoluteOffset(margin, margin)
                     .requiredSize(with(density) { sourceRect.width.toDp() }, with(density) { sourceRect.height.toDp() })
@@ -277,10 +287,14 @@ private fun DesktopReactionPicker(
     onMore: () -> Unit,
 ) {
     val colors = LocalGlassColors.current
+    val density = LocalDensity.current
     val pillHeight = MessageContextMotion.PickerHeight * pickerScale
     fun p(c: MessageContextMotion.Channel) = transition.channel(c)
     fun blend(a: Float, b: Float, progress: Float) = a + (b - a) * progress
-    BoxWithConstraints(modifier.testTag("messageContextReactions")) {
+    BoxWithConstraints(
+        modifier.testTag("messageContextReactions"),
+        contentAlignment = AbsoluteAlignment.TopLeft,
+    ) {
         val width = maxWidth.value
         val x = tailX.coerceIn(0f, width)
         val startX = x + if (tailOnRight) 28f else -28f
@@ -307,18 +321,21 @@ private fun DesktopReactionPicker(
         val sx = mx + 14.96f * cos(small).toFloat()
         val sy = my + 14.96f * sin(small).toFloat()
         val tail = p(MessageContextMotion.Channel.TailSize).coerceAtLeast(0f)
-        ReactionLobe(
-            blend(startX, x, p(MessageContextMotion.Channel.EmojiX)),
-            blend(startY, pillHeight + 14.3f, p(MessageContextMotion.Channel.EmojiY)),
-            22f * p(MessageContextMotion.Channel.EmojiSize).coerceAtLeast(0f), backdrop,
-        )
+        val emojiX = blend(startX, x, p(MessageContextMotion.Channel.EmojiX))
+        val emojiY = blend(startY, pillHeight + 14.3f, p(MessageContextMotion.Channel.EmojiY))
+        ReactionLobe(emojiX, emojiY, 22f * p(MessageContextMotion.Channel.EmojiSize).coerceAtLeast(0f), backdrop)
         ReactionLobe(blend(stageX, mx, p(MessageContextMotion.Channel.MediumX)),
             blend(stageY, my, p(MessageContextMotion.Channel.MediumY)), 7.92f * tail, backdrop)
         ReactionLobe(blend(stageX, sx, p(MessageContextMotion.Channel.SmallX)),
             blend(stageY, sy, p(MessageContextMotion.Channel.SmallY)), 3.96f * tail, backdrop)
         Row(
             Modifier.fillMaxWidth().height(pillHeight.dp).blockOutsideTap()
-                .graphicsLayer { alpha = p(MessageContextMotion.Channel.Content).coerceIn(0f, 1f) }
+                .graphicsLayer {
+                    alpha = p(MessageContextMotion.Channel.Content).coerceIn(0f, 1f)
+                    val radius = (3f * (1f - alpha)).dp.toPx()
+                    clip = radius >= .5f
+                    renderEffect = if (clip) BlurEffect(radius, radius, TileMode.Decal) else null
+                }
                 .horizontalScroll(rememberScrollState()).padding(horizontal = (10.12f * pickerScale).dp),
             horizontalArrangement = Arrangement.spacedBy((5f * pickerScale).dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically,
@@ -332,15 +349,44 @@ private fun DesktopReactionPicker(
                         .selectable(selected, enabled = expanded, role = Role.Button) { onPick(reaction) },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(reaction.emoji, Modifier.graphicsLayer {
-                        alpha = p(MessageContextMotion.Channel.EmojiAlpha).coerceIn(0f, 1f)
-                        val s = p(MessageContextMotion.Channel.EmojiSize)
-                        scaleX = (.55f + .45f * s).coerceAtLeast(.01f)
-                        scaleY = scaleX
-                    }, fontSize = (if ('\n' in reaction.emoji) 16 else 28).sp)
+                    val stacked = '\n' in reaction.emoji
+                    Text(
+                        reaction.emoji,
+                        fontSize = ((if (stacked) 16f else 28f) * pickerScale / density.fontScale).sp,
+                        lineHeight = ((if (stacked) 16f else 32f) * pickerScale / density.fontScale).sp,
+                        fontWeight = if (stacked) FontWeight.Bold else FontWeight.Normal,
+                        textAlign = TextAlign.Center,
+                        color = if (stacked) Color(0xff00b9e7) else colors.content,
+                        maxLines = 2,
+                    )
                 }
             }
-            if (retained.hasMore) GlasmioIconButton("plus", "More reactions", onMore, enabled = expanded)
+        }
+        // The extra action belongs to the animated emoji lobe, not the scrolling pill.
+        // Keep the hit target in the layout position; animate only the glyph within it.
+        val moreAlpha = p(MessageContextMotion.Channel.EmojiAlpha).coerceIn(0f, 1f)
+        val moreEnabled = expanded && moreAlpha >= .5f
+        Box(
+            Modifier.absoluteOffset((emojiX - 22f).dp, (emojiY - 22f).dp)
+                .requiredSize(44.dp).clip(CircleShape)
+                .then(if (retained.hasMore && moreEnabled) {
+                    Modifier.testTag("messageContextMoreReactions")
+                        .semantics { contentDescription = "More reactions" }
+                        .clickable(role = Role.Button, onClick = onMore)
+                } else Modifier),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(Modifier.graphicsLayer {
+                alpha = moreAlpha
+                val size = p(MessageContextMotion.Channel.EmojiSize)
+                scaleX = (.5f + .5f * size).coerceAtLeast(0f)
+                scaleY = scaleX
+                val radius = (3f * (1f - p(MessageContextMotion.Channel.EmojiBlur)).coerceIn(0f, 1f)).dp.toPx()
+                clip = radius >= .5f
+                renderEffect = if (clip) BlurEffect(radius, radius, TileMode.Decal) else null
+            }, contentAlignment = Alignment.Center) {
+                SfIcon("face.smiling", null, size = 28.dp, fontSize = (28f / density.fontScale).sp, tint = colors.secondaryContent)
+            }
         }
     }
 }
