@@ -102,12 +102,15 @@ internal fun DesktopToolbarContactHost(
     }
     val resolvedLensScale = rememberUpdatedState(lensSourceScale)
     val resolvedSeparation = rememberUpdatedState(separation)
+    val resolvedRefracting = rememberUpdatedState { participating && appearance.usesRefraction }
     val group = remember(backdrop, layer) {
         DesktopToolbarGroup(backdrop, layer?.let { DesktopBottomLensSources(backdrop, it) { lift ->
             resolvedLensScale.value?.invoke(lift)
         } },
             bottomPressReachDp = { reach.value() },
-            menuSmoothnessDp = { toolbarContactSmoothnessDp(resolvedSeparation.value()) })
+            menuSmoothnessDp = {
+                if (resolvedRefracting.value()) toolbarContactSmoothnessDp(resolvedSeparation.value()) else 0f
+            })
     }
     DisposableEffect(group) { onDispose { group.clear() } }
     val pulse = remember { DesktopToolbarPulse() }.takeIf { participating && !bottom }
@@ -132,10 +135,12 @@ internal fun DesktopToolbarContactHost(
                 val runs = if (bottom) bottomRuns.map { run -> run.map { it.bounds } } else topRuns.map { run -> run.map { it.bounds } }
                 for ((index, run) in runs.withIndex()) {
                     if (!bottom && group.hidesMenuMaterial(topRuns[index])) continue
-                    val highlight = if (bottom && smoothing > 0f && run.size > 1)
-                        strongestToolbarPress(bottomRuns[index], density, colors.isDark) else null
+                    val highlight = if (smoothing > 0f && run.size > 1) {
+                        if (bottom) strongestToolbarPress(bottomRuns[index], density, colors.isDark)
+                        else group.topPress(topRuns[index], density, colors.isDark)
+                    } else null
                     if (tracePress && highlight != null && affine == null) println(
-                        "BOTTOM_SHARED_PRESS ${highlight.center.x} ${highlight.center.y} " +
+                        "${if (bottom) "BOTTOM" else "TOP"}_SHARED_PRESS ${highlight.center.x} ${highlight.center.y} " +
                             "${highlight.opacity.x} ${highlight.opacity.y} ${run.size}"
                     )
                     val thickness = run.minOf { it.height }

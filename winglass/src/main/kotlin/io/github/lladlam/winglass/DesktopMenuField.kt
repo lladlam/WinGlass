@@ -10,6 +10,7 @@ internal data class ToolbarMenuOutline(val capsules: List<Rect>, val size: Size,
 
 internal data class DesktopMenuGeometry(
     val frame: LiquidMenuMorphFrame, val origin: Offset, val toolbarOutline: ToolbarMenuOutline? = null,
+    val toolbarPress: ToolbarSharedPress? = null,
 ) {
     val incoming = frame.bounds.translate(-origin)
     val outgoing = frame.sourceLobe?.translate(-origin)

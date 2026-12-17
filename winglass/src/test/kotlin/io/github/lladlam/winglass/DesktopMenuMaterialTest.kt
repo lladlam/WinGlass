@@ -79,7 +79,8 @@ class DesktopMenuMaterialTest {
         return RuntimeEffect.makeForShader(stripes).use { stripesShader ->
             RuntimeShaderBuilder(stripesShader).use { background ->
                 background.makeShader().use { backdrop ->
-                    val code = desktopOpticalShader(0, menu = grouped, toolbar = !grouped, groupedMenu = grouped)
+                    val code = desktopOpticalShader(0, menu = grouped, toolbar = !grouped, groupedMenu = grouped,
+                        toolbarPress = g.toolbarPress != null)
                     RuntimeEffect.makeForShader(code).use { effect ->
                         RuntimeShaderBuilder(effect).use { b ->
                             b.child("backdrop", backdrop)
@@ -89,6 +90,7 @@ class DesktopMenuMaterialTest {
                             b.uniform("extent", 62f, 37.5f)
                             if (grouped) b.bindMenuGeometry(g) else
                                 b.bindToolbarUnion(DesktopToolbarUnion(group.capsules.map { it.translate(outgoing.center) }, group.smoothness))
+                            g.toolbarPress?.let { b.bindToolbarPress(it) }
                             b.uniform("nativeEdgeDark", 1f)
                             b.uniform("nativeEdgeClear", 0f)
                             b.uniform("outerStrokeEnabled", 1f)
@@ -152,4 +154,71 @@ class DesktopMenuMaterialTest {
         assertTrue(baseline.first > 200, "Expected a visible material jump: $baseline")
         assertTrue(matched.second * 3 < baseline.second, "Material handoff got worse: $baseline versus $matched")
     }
+
+    private val held = ToolbarSharedPress(Offset(-28f, -4f), Offset(33f, 33f), Offset(.35f, .85f),
+        4f, Rect(-48f, -22f, -4f, 22f), true)
+
+    @Test fun pressedLightTransfersAtTheSamePixelsOnTheSameMaterial() {
+        val start = geometry(0f)
+        val optics = start.menuFaceOptics(1f, true, diffusion)
+        val projected = requireNotNull(ToolbarMenuOpeningLight().project(start) { held })
+        val lit = start.copy(toolbarPress = projected)
+        val toolbar = render(false, lit, optics, "04-held-toolbar")
+        val oldPortal = render(true, start, optics, "05-no-handoff-light")
+        val newPortal = render(true, lit, optics, "06-transferred-light")
+        val aware = (18..47).flatMap { y -> (21..53).map { x -> y * 124 + x } }
+        fun delta(a: IntArray, b: IntArray) = aware.sumOf { i ->
+            listOf(0, 8, 16).sumOf { n -> abs((a[i] ushr n and 255) - (b[i] ushr n and 255)) }
+        }
+        val baseline = delta(toolbar, oldPortal)
+        val actual = delta(toolbar, newPortal)
+        if (System.getenv("WIN_GLASS_MATERIAL_PROOF") != null)
+            println("Held highlight handoff, ROI 33×30: RGB abs difference $baseline -> $actual")
+        assertTrue(baseline > 3000)
+        assertTrue(actual * 4 < baseline, "source and portal jump: $baseline vs $actual")
+    }
+
+    @Test fun retainedPressProjectsInBothDirectionsAndDoesNotReappearOnClose() {
+        for (mirror in listOf(1f, -1f)) {
+            val old = held.copy(center = Offset(held.center.x * mirror, held.center.y))
+            val light = ToolbarMenuOpeningLight()
+            val start = geometry(0f)
+            val first = requireNotNull(light.project(start) { old })
+            assertEquals(outgoing.center + old.center, first.center)
+            val moving = start.copy(frame = start.frame.copy(
+                sourceLobe = Rect(100f, 50f, 148f, 116f), sourceOpacity = .25f,
+            ), origin = Offset(10f, 15f))
+            val later = requireNotNull(light.project(moving) { error("owner switched") })
+            assertEquals(Offset(114f + old.center.x * .5f, 68f + old.center.y * 1.5f), later.center)
+            assertEquals(Offset(16.5f, 49.5f), later.radius)
+            assertEquals(old.opacity * .25f, later.opacity)
+            assertEquals(later.opacity, light.project(start) { error("acquired twice") }?.opacity)
+            assertEquals(null, light.project(geometry(1f, 0f)) { error("acquired twice") })
+            assertEquals(null, light.project(start) { error("glow replay") })
+        }
+    }
+
+
+    @Test fun liftingOneMemberPreservesItsLayoutGroupButTransfersItsActualContour() {
+        val left = Rect(0f, 0f, 44f, 44f)
+        val right = Rect(52f, 0f, 96f, 44f)
+        val enlarged = Rect(42f, -9f, 104f, 53f)
+        val separate = Rect(144f, 0f, 188f, 44f)
+        val group = desktopToolbarKeyedRuns(listOf(ToolbarMenuMember("c", separate),
+            ToolbarMenuMember("a", left), ToolbarMenuMember("b", enlarged, right)), 8f)
+        assertEquals(listOf(listOf("a", "b"), listOf("c")), group.map { row -> row.map { it.key } })
+        val actual = requireNotNull(toolbarMenuSource(group, right))
+        assertEquals(Rect(0f, -9f, 104f, 53f), actual.bounds)
+        assertEquals(enlarged, actual.capsules.last().translate(actual.bounds.center))
+        assertEquals(null, toolbarMenuSource(group, separate))
+
+        val pose = desktopButtonTransform(Size(44f, 44f), 1f, 1f, Offset(-17f, 6f), false)
+        val center = Offset(22f, 22f)
+        val p = Offset(18f, 38f)
+        val result = desktopUnpressPoint(p, center, pose)
+        val offset = result - center
+        val roundTrip = Offset(offset.x * pose.scaleX, offset.y * pose.scaleY) + center + pose.translation
+        assertTrue((p - roundTrip).getDistance() < .0001f)
+    }
+
 }

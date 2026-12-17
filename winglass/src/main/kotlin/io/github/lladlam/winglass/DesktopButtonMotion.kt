@@ -61,6 +61,11 @@ internal fun desktopButtonTransform(
     )
 }
 
+internal fun desktopUnpressPoint(point: Offset, pivot: Offset, transform: DesktopButtonTransform): Offset {
+    val local = point - pivot - transform.translation
+    return pivot + Offset(local.x / transform.scaleX, local.y / transform.scaleY)
+}
+
 internal enum class DesktopButtonPressOwner { Pointer, Keyboard }
 
 /** Input activation remains with Compose; this controller animates only the visual channels. */

@@ -29,6 +29,7 @@ internal class DesktopToolbarGroup(
     private data class Member(
         val coords: LayoutCoordinates, val livePress: () -> Float, val active: () -> Boolean,
         val press: () -> ToolbarContactPress?, val visualScale: () -> Float,
+        val buttonTransform: () -> DesktopButtonTransform?,
     )
     private val members = mutableStateMapOf<Any, Member>()
     private val tracePlatter = java.lang.Boolean.getBoolean("winglass.qa.traceBottomPlatter")
@@ -46,7 +47,7 @@ internal class DesktopToolbarGroup(
         if (!origin.isValid()) return null
         return toolbarMenuSource(keyedGroups(gap), source.translate(-origin))?.let {
             it.copy(bounds = it.bounds.translate(origin),
-                smoothness = menuSmoothnessDp() * density)
+                smoothness = menuSmoothnessDp() * density, hostOrigin = origin)
         }
     }
     fun keyedGroups(gap: Float) = desktopToolbarKeyedRuns(keyedGeometry(), gap)
@@ -58,15 +59,31 @@ internal class DesktopToolbarGroup(
     fun place(
         key: Any, coordinates: LayoutCoordinates, livePress: () -> Float, active: () -> Boolean = { true },
         press: () -> ToolbarContactPress? = { null }, visualScale: () -> Float = { 1f },
-    ) { members[key] = Member(coordinates, livePress, active, press, visualScale) }
+        buttonTransform: () -> DesktopButtonTransform? = { null },
+    ) { members[key] = Member(coordinates, livePress, active, press, visualScale, buttonTransform) }
     fun release(key: Any) { members.remove(key) }
     fun clear() { members.clear(); host = null; menuTransfer = null; bottomLens?.clear() }
 
-    fun bottomRuns(reach: Float): List<List<ToolbarContactFrame>> {
+    fun bottomRuns(reach: Float): List<List<ToolbarContactFrame>> =
+        bottomContactMemberRuns(contactFrames(), reach) { it.bounds }
+
+    fun topPress(run: List<ToolbarMenuMember>, density: Float, dark: Boolean): ToolbarSharedPress? =
+        topPress(run.map { it.key }.toSet(), density, dark)
+
+    fun topPress(keys: Set<Any>, density: Float, dark: Boolean): ToolbarSharedPress? =
+        strongestToolbarPress(contactFrames(keys), density, dark)
+
+    fun sharesTopPress(key: Any, density: Float): Boolean =
+        bottomLens == null && menuSmoothnessDp() > 0f &&
+            backdrop.frame?.shader != null && backdrop.frame.sourceCoordinates?.isAttached == true &&
+            keyedGroups(8f * density).any { run -> run.size > 1 && run.any { it.key == key } }
+
+    private fun contactFrames(keys: Set<Any>? = null): List<ToolbarContactFrame> {
         val root = host?.takeIf { it.isAttached } ?: return emptyList()
-        val frames = members.entries.mapNotNull { (key, member) ->
+        return members.entries.mapNotNull { (key, member) ->
             val c = member.coords
-            if (!member.active() || !c.isAttached || root.findRootCoordinates() !== c.findRootCoordinates())
+            if ((keys != null && key !in keys) || !member.active() ||
+                !c.isAttached || root.findRootCoordinates() !== c.findRootCoordinates())
                 return@mapNotNull null
             member.livePress()
             val raw = Size(c.size.width.toFloat(), c.size.height.toFloat())
@@ -93,7 +110,6 @@ internal class DesktopToolbarGroup(
             ) root.localPositionOf(pressCoords, press.point) else Offset.Unspecified
             ToolbarContactFrame(key, bounds, raw, Offset(x.getDistance() * scale, y.getDistance() * scale), point, press)
         }
-        return bottomContactMemberRuns(frames, reach) { it.bounds }
     }
 
     fun sharesBottomPress(key: Any, density: Float): Boolean {
@@ -115,25 +131,37 @@ internal class DesktopToolbarGroup(
             // Use window-space transforms for a moving graphics layer; map all four corners.
             val w = coord.size.width.toFloat()
             val h = coord.size.height.toFloat()
-            val points = listOf(Offset.Zero, Offset(w, 0f), Offset(0f, h), Offset(w, h))
-                .map { coord.localToWindow(it) - origin }
-            if (points.any { !it.isValid() }) null else Rect(
-                points.minOf { it.x }, points.minOf { it.y }, points.maxOf { it.x }, points.maxOf { it.y },
-            ).takeUnless { it.isEmpty }?.let { ToolbarMenuMember(key, it) }
+            val corners = listOf(Offset.Zero, Offset(w, 0f), Offset(0f, h), Offset(w, h))
+            fun bounds(points: List<Offset>): Rect? {
+                val physical = points.map { coord.localToWindow(it) - origin }
+                if (physical.any { !it.isValid() }) return null
+                return Rect(physical.minOf { it.x }, physical.minOf { it.y },
+                    physical.maxOf { it.x }, physical.maxOf { it.y }).takeUnless { it.isEmpty }
+            }
+            val actual = bounds(corners) ?: return@mapNotNull null
+            val transform = member.buttonTransform()
+            val slot = if (transform == null) actual else bounds(corners.map {
+                desktopUnpressPoint(it, Offset(w * .5f, h * .5f), transform)
+            }) ?: actual
+            ToolbarMenuMember(key, actual, slot)
         }.sortedBy { it.bounds.left }
         return bounds
     }
 }
 
-internal data class ToolbarMenuMember(val key: Any, val bounds: Rect)
+// The contact topology follows layout cells, but the glass follows live, lifted members.
+internal data class ToolbarMenuMember(val key: Any, val bounds: Rect, val slot: Rect = bounds)
 internal data class ToolbarMenuSource(
     val keys: Set<Any>, val bounds: Rect, val capsules: List<Rect>, val smoothness: Float = 0f,
+    val hostOrigin: Offset = Offset.Zero,
 ) {
     // [capsules] is in group-local window-pixel axes, relative to the group center.
     fun outline() = ToolbarMenuOutline(capsules, bounds.size, smoothness)
 }
 internal data class ToolbarMenuTransfer(val keys: Set<Any>, val portal: DesktopMenuAnchorPortal) {
     val replacesLive: Boolean get() = portal.paintsInOverlay() && portal.hasAll(keys)
+    // A completed opening must never replay an old light on closing or on a quick reversal.
+    val openingLight = ToolbarMenuOpeningLight()
 }
 
 internal fun toolbarMenuSource(runs: List<List<ToolbarMenuMember>>, source: Rect): ToolbarMenuSource? {
@@ -156,11 +184,11 @@ internal fun desktopToolbarRuns(bounds: List<Rect>, gap: Float): List<List<Rect>
     desktopToolbarKeyedRuns(bounds.mapIndexed { i, bounds -> ToolbarMenuMember(i, bounds) }, gap)
         .map { run -> run.map { it.bounds } }
 
-private fun desktopToolbarKeyedRuns(bounds: List<ToolbarMenuMember>, gap: Float): List<List<ToolbarMenuMember>> = buildList {
+internal fun desktopToolbarKeyedRuns(bounds: List<ToolbarMenuMember>, gap: Float): List<List<ToolbarMenuMember>> = buildList {
     var run = mutableListOf<ToolbarMenuMember>()
-    for (item in bounds.sortedBy { it.bounds.left }) {
-        val last = run.lastOrNull()?.bounds
-        val b = item.bounds
+    for (item in bounds.sortedBy { it.slot.left }) {
+        val last = run.lastOrNull()?.slot
+        val b = item.slot
         val compatible = last != null && run.size < MaxToolbarCapsules &&
             abs(b.left - last.right - gap) <= gap.coerceAtLeast(2f) &&
             abs(b.center.y - last.center.y) <= 3f && abs(b.height - last.height) <= 4f

@@ -42,6 +42,7 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import io.github.lladlam.winglass.DesktopMenuAnchorPortal
 import io.github.lladlam.winglass.ToolbarMenuTransfer
+import io.github.lladlam.winglass.relativeTo
 import io.github.lladlam.winglass.glass.LocalFusedToolbarMenuGroup
 import io.github.lladlam.winglass.LocalMenuAnchorPortal
 import io.github.lladlam.winglass.LocalGlassAppearance
@@ -195,6 +196,14 @@ fun GlasmioMenu(
                     pane = paneTitle, anchorPortal = (groupPortal ?: activeExternalPortal ?: anchorPortal).takeIf { refracting && stack == null },
                     morphSource = groupedSource?.bounds ?: source,
                     toolbarOutline = groupedSource?.outline(),
+                    toolbarLight = if (groupedSource != null && transfer != null && toolbar != null) {
+                        { geometry, dark ->
+                            if (!transfer.replacesLive) null else transfer.openingLight.project(geometry) {
+                                toolbar.topPress(transfer.keys, density.density, dark)
+                                    ?.relativeTo(groupedSource.bounds.center - groupedSource.hostOrigin)
+                            }
+                        }
+                    } else null,
                     drag = drag, rear = stack, renderOptics = refracting,
                 ) {
                     CompositionLocalProvider(

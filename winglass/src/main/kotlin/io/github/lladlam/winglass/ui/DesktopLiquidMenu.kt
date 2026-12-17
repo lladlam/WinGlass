@@ -38,6 +38,7 @@ import io.github.lladlam.winglass.DesktopMenuAnchorPortal
 import io.github.lladlam.winglass.DesktopMenuGaussianCache
 import io.github.lladlam.winglass.DesktopMenuGeometry
 import io.github.lladlam.winglass.ToolbarMenuOutline
+import io.github.lladlam.winglass.ToolbarSharedPress
 import io.github.lladlam.winglass.menuFaceOptics
 import io.github.lladlam.winglass.menuMaterialProgress
 import io.github.lladlam.winglass.core.LocalGlassColors
@@ -75,6 +76,7 @@ internal fun DesktopLiquidMenu(
     anchorPortal: DesktopMenuAnchorPortal? = null,
     morphSource: Rect = anchor,
     toolbarOutline: ToolbarMenuOutline? = null,
+    toolbarLight: ((DesktopMenuGeometry, Boolean) -> ToolbarSharedPress?)? = null,
     drag: DesktopMenuDragSession? = LocalDesktopMenuDrag.current,
     rear: MenuStackVisual? = null,
     renderOptics: Boolean = true,
@@ -87,6 +89,7 @@ internal fun DesktopLiquidMenu(
     val portal = remember(precision) { DesktopMenuPortalBuffers(precision) }
     val gaussian = remember { DesktopMenuGaussianCache() }
     val dark = LocalGlassColors.current.isDark
+    val traceToolbarLight = remember { java.lang.Boolean.getBoolean("winglass.qa.traceTopTabOptics") }
     val appearance = LocalGlassAppearance.current
     val diffusion = appearance.resolvedGlassDiffusion
     val fallback = LocalGlassColors.current.elevatedBackground
@@ -149,7 +152,11 @@ internal fun DesktopLiquidMenu(
                     if (mounted.value) {
                         val m = elasticFrame()
                         val g = DesktopMenuGeometry(m, placement.origin, toolbarOutline)
-                        drawDesktopMenuFace(g, placement.coordinates, frame.takeIf { renderOptics },
+                        val light = toolbarLight?.invoke(g, dark)
+                        if (traceToolbarLight && light != null) println(
+                            "TOP_MENU_PRESS ${light.center.x} ${light.center.y} ${light.opacity.y} ${m.sourceOpacity}",
+                        )
+                        drawDesktopMenuFace(g.copy(toolbarPress = light), placement.coordinates, frame.takeIf { renderOptics },
                             dark, diffusion, fallback, gaussian)
                         anchorPortal?.draw(this, motion.sourceBounds, m, placement.origin)
                     }

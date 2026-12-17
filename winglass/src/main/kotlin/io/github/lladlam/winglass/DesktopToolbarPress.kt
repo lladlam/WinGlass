@@ -72,3 +72,34 @@ half4 applySharedToolbarPress(half4 face, float2 p) {
         pressOpacity.y * nativePressShadow(p), pressDodgeGain);
 }
 """
+
+internal fun ToolbarSharedPress.relativeTo(pivot: Offset) =
+    copy(center = center - pivot, washBounds = washBounds.translate(-pivot))
+
+/** One pressed owner crosses into the overlay. Fade only forwards even if the morph reverses. */
+internal class ToolbarMenuOpeningLight {
+    private var retained: ToolbarSharedPress? = null
+    private var acquired = false
+    private var remaining = 1f
+
+    fun project(menu: DesktopMenuGeometry, capture: () -> ToolbarSharedPress?): ToolbarSharedPress? {
+        if (!acquired) {
+            retained = capture()
+            acquired = true
+        }
+        val light = retained ?: return null
+        remaining = minOf(remaining, menu.toolbarMix)
+        if (remaining <= .001f) {
+            retained = null
+            return null
+        }
+        val scale = menu.toolbarScale ?: return null
+        val center = menu.outgoing?.center ?: return null
+        fun scalePoint(p: Offset) = Offset(p.x * scale.x, p.y * scale.y)
+        return light.copy(center = center + scalePoint(light.center), radius = scalePoint(light.radius),
+            opacity = light.opacity * remaining, washBounds = Rect(
+                center + scalePoint(light.washBounds.topLeft),
+                center + scalePoint(light.washBounds.bottomRight),
+            ))
+    }
+}

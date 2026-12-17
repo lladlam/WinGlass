@@ -34,6 +34,13 @@ private val groupedSmoothMenuGlassEffects = Array(DesktopGlassMaxLevels + 1) { c
     lazy { RuntimeEffect.makeForShader(desktopOpticalShader(count, menu = true, smoothed = true, groupedMenu = true)) }
 }
 
+private val pressedGroupedMenuGlassEffects = Array(2) { soft ->
+    Array(DesktopGlassMaxLevels + 1) { count ->
+        lazy { RuntimeEffect.makeForShader(desktopOpticalShader(count, menu = true,
+            smoothed = soft != 0, groupedMenu = true, toolbarPress = true)) }
+    }
+}
+
 private val controlContentGlassEffects = Array(DesktopGlassMaxLevels + 1) { count ->
     lazy { RuntimeEffect.makeForShader(desktopOpticalShader(count, controlContent = true)) }
 }
@@ -120,6 +127,7 @@ internal fun DrawScope.drawGlass(
         toolbar?.affine != null -> affineToolbarGlassEffects[if (toolbar.press != null) 1 else 0][levels.size].value
         toolbar?.press != null -> toolbarPressGlassEffects[levels.size].value
         toolbar != null -> toolbarGlassEffects[levels.size].value
+        menu?.toolbarPress != null -> pressedGroupedMenuGlassEffects[if (menuGaussian == null) 0 else 1][levels.size].value
         menu?.toolbarOutline != null && menuGaussian != null -> groupedSmoothMenuGlassEffects[levels.size].value
         menu?.toolbarOutline != null -> groupedMenuGlassEffects[levels.size].value
         menu != null && menuGaussian != null -> smoothMenuGlassEffects[levels.size].value
@@ -146,6 +154,7 @@ internal fun DrawScope.drawGlass(
             else if (menu == null) builder.uniform("cornerRadii", radii[0], radii[1], radii[2], radii[3])
             else {
                 builder.bindMenuGeometry(menu)
+                menu.toolbarPress?.let { builder.bindToolbarPress(it) }
                 menuGaussian?.bind(builder)
             }
             builder.uniform("nativeEdgeDark", if (native.dark) 1f else 0f)

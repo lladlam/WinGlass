@@ -40,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -156,6 +157,10 @@ internal fun DesktopButtonSurface(
     val sources = group?.bottomLens
     val foreground = if (sources != null) rememberGraphicsLayer() else null
     val memberActive = rememberUpdatedState(LocalBottomControlContactMemberActive.current)
+    val membershipTransform = rememberUpdatedState<(Size) -> DesktopButtonTransform?> { size ->
+        if (appearance.liquidGlassEnabled) desktopButtonTransform(size, density, motion.pressProgress,
+            motion.offset, nativeNavigationFlex) else null
+    }
     val livePress = remember(motion) { { motion.pressProgress + motion.offset.x + motion.offset.y } }
     DisposableEffect(group, member) {
         onDispose { group?.release(member); sources?.removeNeighbor(member) }
@@ -184,7 +189,8 @@ internal fun DesktopButtonSurface(
                     if (dark) Color.White.copy(alpha = .09f) else Color.Black.copy(alpha = .055f),
                     Color.Transparent,
                 )))
-                if (motion.glowProgress > .001f && group?.sharesBottomPress(member, density) != true) {
+                if (motion.glowProgress > .001f && group?.sharesBottomPress(member, density) != true &&
+                    group?.sharesTopPress(member, density) != true) {
                     drawDesktopButtonGlow(motion.position, motion.glowProgress, motion.dissipationProgress,
                         dark, tint.takeIf { it != Color.Unspecified })
                 }
@@ -217,7 +223,9 @@ internal fun DesktopButtonSurface(
             cornerRadius = 1000.dp, shape = shape, tint = tint, content = buttonContent)
     } else {
         Box(buttonModifier.onGloballyPositioned { group.place(member, it, livePress, { memberActive.value() },
-            { ToolbarContactPress(motion.position, motion.glowProgress, motion.dissipationProgress) }) }.clip(shape), content = buttonContent)
+            { ToolbarContactPress(motion.position, motion.glowProgress, motion.dissipationProgress) },
+            buttonTransform = { membershipTransform.value(Size(it.size.width.toFloat(), it.size.height.toFloat())) },
+        ) }.clip(shape), content = buttonContent)
     }
 
 }
