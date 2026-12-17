@@ -282,6 +282,7 @@ fun GlasmioListRow(
     showTopSeparator = showTopSeparator, enabled = enabled,
 )
 
+/** A full-width adjustment belongs below its option label, not in the trailing accessory slot. */
 @Composable
 fun GlasmioListRow(
     title: String,
@@ -291,10 +292,42 @@ fun GlasmioListRow(
     systemName: String? = null,
     enabled: Boolean = true,
     showTopSeparator: Boolean = true,
-) = GlasmioListRow(
-    title, modifier, subtitle, systemName = systemName, trailing = adjustment,
-    showTopSeparator = showTopSeparator, enabled = enabled,
-)
+) {
+    val colors = LocalGlassColors.current
+    val sheet = LocalDesktopSheetMaterial.current
+    Box(modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth()) {
+            GlasmioOptionRow(
+                modifier = Modifier.padding(top = 12.dp),
+                bodySizing = Modifier,
+                contentAlpha = if (enabled) 1f else .4f,
+                showTopSeparator = false,
+                icon = systemName?.let { { SfIcon(it, null, size = 20.dp, tint = colors.accent) } },
+                labels = {
+                    val labelColor = LocalContentColor.current
+                    GlasmioListRowText(title, color = if (enabled && sheet != null) Color.Unspecified else labelColor)
+                    subtitle?.let {
+                        val subtitleColor = colors.secondaryContent
+                        GlasmioListRowText(it, secondary = true, color = when {
+                            !enabled -> subtitleColor.copy(alpha = subtitleColor.alpha * .4f)
+                            sheet != null -> Color.Unspecified
+                            else -> subtitleColor
+                        })
+                    }
+                },
+                trailing = {},
+            )
+            Box(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 12.dp)) {
+                adjustment()
+            }
+        }
+        if (showTopSeparator) {
+            Box(Modifier.matchParentSize()
+                .padding(start = if (systemName == null) 20.dp else 60.dp, end = 20.dp)
+                .glasmioGroupedListSeparator(sheet?.separator ?: colors.separator))
+        }
+    }
+}
 
 @Composable
 fun GlasmioListRow(

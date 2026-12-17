@@ -106,7 +106,7 @@ internal fun GlasmioControlsDemo() {
             GlasmioCard(Modifier.fillMaxWidth()) {
                 GlasmioListRow(
                     title = "${(value * 100).toInt()}%", enabled = enabled, showTopSeparator = false,
-                    adjustment = { GlasmioSlider(value, { value = it }, Modifier.fillMaxWidth(.72f), enabled = enabled) },
+                    adjustment = { GlasmioSlider(value, { value = it }, Modifier.fillMaxWidth(), enabled = enabled) },
                 )
             }
         }

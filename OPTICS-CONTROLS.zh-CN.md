@@ -36,3 +36,7 @@ Linux 使用 `./gradlew`。不带参数运行正常控件目录。`--optics-fixt
 抬起的分段指示器和标签指示器会将已选文字、图标绘制到独立透明层，经位移后叠到控制玻璃的光学底面，再进入七波段采样。该路径不重复绘制普通标签；静止态、减少透明度、无可用背景，以及开关和滑杆的小滑块保留原路径。像素测试区分不透明字形、半透明表面和透明背景，并逐一编译六种 mip 配置。带字测试见 `--optics-fixture`，静止对照可加 `--rest`。
 
 此实现仍不是 Android 的 HWUI/HardwareBuffer 图集，不代表预合成底色、阴影或 HDR 的逐像素一致。
+
+## Controls 的全宽调节行
+
+固定上游 `IosLists.kt` 中的 `GlasmioListRow(title, adjustment)` 把数值标签与滑杆分成上下两行：标签先落位，滑杆占满左右各 20 dp 内缩后的宽度。WinGlass 原先把 adjustment 交给横向尾部插槽，目录又限为 72%；这使滑杆只占一截，即使数值标签另一侧还有空白。现仅移植专用 adjustment 重载，目录普通滑杆全宽；常规 list row、音量条、独立 Adaptive Slider 的布局与手势代码不变。普通与 Volume Slider 仍由 Controls 样例共享一个值，不写系统音量。
