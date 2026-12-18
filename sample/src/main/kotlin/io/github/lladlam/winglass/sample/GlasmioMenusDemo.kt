@@ -7,6 +7,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -18,6 +20,7 @@ import io.github.lladlam.winglass.icons.SfIcon
 import io.github.lladlam.winglass.glass.glasmioMenuAnchor
 import io.github.lladlam.winglass.glass.rememberGlasmioMenuAnchorState
 import io.github.lladlam.winglass.ui.*
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun GlasmioMenusDemo(dark: Boolean, onDark: (Boolean) -> Unit) {
@@ -32,11 +35,25 @@ internal fun GlasmioMenusDemo(dark: Boolean, onDark: (Boolean) -> Unit) {
     var name by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
 
     val pageControls = LocalPortHeaderActionBinding.current
+    val pageActive by rememberUpdatedState(pageControls?.active != false)
+    val alertLauncher = remember { FocusRequester() }
+    val nameLauncher = remember { FocusRequester() }
+    val scope = rememberCoroutineScope()
+    val restoreLauncher: (FocusRequester) -> Unit = { launcher ->
+        scope.launch {
+            // Restore once the closing overlay is unmounted, not while it still owns focus.
+            withFrameNanos { }
+            if (pageActive && !alert && !inputAlert && !nestedMenu && !expanded && !appearancePopover)
+                launcher.requestFocus()
+        }
+    }
     LaunchedEffect(pageControls?.active) {
         if (pageControls?.active == false) {
             expanded = false
             nestedMenu = false
             appearancePopover = false
+            alert = false
+            inputAlert = false
         }
     }
     val toolbarAnchor = rememberGlasmioMenuAnchorState()
@@ -79,10 +96,11 @@ internal fun GlasmioMenusDemo(dark: Boolean, onDark: (Boolean) -> Unit) {
                 GlasmioPopUpButton(listOf("Default", "Recent", "Name"), selection.takeIf { it in listOf("Default", "Recent", "Name") } ?: "Default",
                     { selection = it; result = it }, label = { it })
             })
-            GlasmioListRow("Alert", onClick = { alert = true })
-            GlasmioListRow("Input Alert", onClick = { inputAlert = true })
+            GlasmioListRow("Alert", modifier = Modifier.focusRequester(alertLauncher), onClick = { alert = true })
+            GlasmioListRow("Input Alert", modifier = Modifier.focusRequester(nameLauncher), onClick = { inputAlert = true })
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        // Keep both launchers at their content width when the window becomes too narrow.
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             GlasmioCascadingMenu(nestedMenu, { nestedMenu = it }, items = listOf(
                 GlasmioCascadingMenuItem("Sort By", systemName = "arrow.up.arrow.down", children = listOf(
                     GlasmioCascadingMenuItem("Name", checked = selection == "Name",
@@ -118,12 +136,23 @@ internal fun GlasmioMenusDemo(dark: Boolean, onDark: (Boolean) -> Unit) {
         message = "Your changes will appear in this sample.", buttons = listOf(
             GlasmioAlertButtonSpec("Cancel", { alert = false }, GlasmioAlertButtonRole.Cancel),
             GlasmioAlertButtonSpec("Save", { result = "Saved"; alert = false }),
-        ))
+        )) {
+        RestoreMenuLauncherOnExit(alertLauncher, restoreLauncher)
+    }
     GlasmioAlertDialog(visible = inputAlert, onDismissRequest = { inputAlert = false }, title = "Name",
         buttons = listOf(
             GlasmioAlertButtonSpec("Cancel", { inputAlert = false }, GlasmioAlertButtonRole.Cancel),
             GlasmioAlertButtonSpec("Done", { result = name.text.trim(); inputAlert = false }, enabled = name.text.isNotBlank()),
         )) {
+        RestoreMenuLauncherOnExit(nameLauncher, restoreLauncher)
         GlasmioAlertFieldGroup { GlasmioAlertTextField(name, { name = it }, "Name") }
+    }
+}
+
+@Composable
+private fun RestoreMenuLauncherOnExit(launcher: FocusRequester, restore: (FocusRequester) -> Unit) {
+    val onExit by rememberUpdatedState(restore)
+    DisposableEffect(launcher) {
+        onDispose { onExit(launcher) }
     }
 }
