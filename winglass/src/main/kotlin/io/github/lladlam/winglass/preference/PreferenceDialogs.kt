@@ -7,6 +7,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -26,6 +27,7 @@ import io.github.lladlam.winglass.ui.GlasmioAlertButtonSpec
 import io.github.lladlam.winglass.ui.GlasmioAlertDialog
 import io.github.lladlam.winglass.ui.GlasmioAlertFieldGroup
 import io.github.lladlam.winglass.ui.GlasmioAlertTextField
+import io.github.lladlam.winglass.ui.LocalGlasmioAlertInitialFocus
 
 @Composable
 internal fun PreferenceListDialog(
@@ -78,44 +80,45 @@ internal fun PreferenceTextFieldDialog(
             onDismiss()
         }
     }
-    GlasmioAlertDialog(
-        visible = visible,
-        onDismissRequest = onDismiss,
-        title = "",
-        titleContent = title,
-        buttons = listOf(
-            GlasmioAlertButtonSpec(
-                glasmioString("cancel"),
-                onDismiss,
-                GlasmioAlertButtonRole.Cancel,
-            ),
-            GlasmioAlertButtonSpec(
-                glasmioString("ok"),
-                ::submit,
-                enabled = isInputValid(value.text) && (!visible || !submitted),
-            ),
-        ),
-    ) {
-        GlasmioAlertFieldGroup {
-            GlasmioAlertTextField(
-                value = value,
-                onValueChange = { value = it },
-                modifier = Modifier.focusRequester(focus),
-                singleLine = singleLine,
-                keyboardOptions = KeyboardOptions(
-                    imeAction = if (singleLine) ImeAction.Done else ImeAction.Default,
+    CompositionLocalProvider(LocalGlasmioAlertInitialFocus provides focus) {
+        GlasmioAlertDialog(
+            visible = visible,
+            onDismissRequest = onDismiss,
+            title = "",
+            titleContent = title,
+            buttons = listOf(
+                GlasmioAlertButtonSpec(
+                    glasmioString("cancel"),
+                    onDismiss,
+                    GlasmioAlertButtonRole.Cancel,
                 ),
-                keyboardActions = KeyboardActions(onDone = { submit() }),
-            )
-        }
-        LaunchedEffect(visible) {
-            if (visible) {
-                if (!sessionWasVisible) {
-                    value = initialTextFieldValue
-                    submitted = false
-                    sessionWasVisible = true
+                GlasmioAlertButtonSpec(
+                    glasmioString("ok"),
+                    ::submit,
+                    enabled = isInputValid(value.text) && (!visible || !submitted),
+                ),
+            ),
+        ) {
+            GlasmioAlertFieldGroup {
+                GlasmioAlertTextField(
+                    value = value,
+                    onValueChange = { value = it },
+                    modifier = Modifier.focusRequester(focus),
+                    singleLine = singleLine,
+                    keyboardOptions = KeyboardOptions(
+                        imeAction = if (singleLine) ImeAction.Done else ImeAction.Default,
+                    ),
+                    keyboardActions = KeyboardActions(onDone = { submit() }),
+                )
+            }
+            LaunchedEffect(visible) {
+                if (visible) {
+                    if (!sessionWasVisible) {
+                        value = initialTextFieldValue
+                        submitted = false
+                        sessionWasVisible = true
+                    }
                 }
-                focus.requestFocus()
             }
         }
     }

@@ -16,14 +16,17 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
@@ -40,6 +43,9 @@ import io.github.lladlam.winglass.glass.GlassSurface
 import io.github.lladlam.winglass.glass.LocalBlurBackdrop
 import io.github.lladlam.winglass.glass.NavigationGlassMaterial
 import io.github.lladlam.winglass.glass.render.Backdrop
+
+// Internal opt-in, preserving the public AlertDialog signature and regular pane focus.
+internal val LocalGlasmioAlertInitialFocus = staticCompositionLocalOf<FocusRequester?> { null }
 
 enum class GlasmioAlertButtonLayout { SideBySide, Stacked }
 enum class GlasmioAlertButtonRole { Default, Cancel, Destructive }
@@ -84,6 +90,7 @@ fun GlasmioAlertDialog(
         pane = title,
         dismissOnEscape = properties.dismissOnBackPress,
         dismissOnOutsideClick = properties.dismissOnClickOutside,
+        initialFocusRequester = LocalGlasmioAlertInitialFocus.current,
         dim = Color.Black.copy(alpha = .25f * dimming.value),
     ) {
         GlasmioAlertSurface(
@@ -95,7 +102,8 @@ fun GlasmioAlertDialog(
                 },
             backdrop, title, message, titleContent = titleContent,
         ) {
-            content()
+            // A nested alert inside the field must not inherit this request.
+            CompositionLocalProvider(LocalGlasmioAlertInitialFocus provides null) { content() }
             if (buttons.isNotEmpty()) {
                 if (buttonLayout == GlasmioAlertButtonLayout.SideBySide && buttons.size <= 2) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

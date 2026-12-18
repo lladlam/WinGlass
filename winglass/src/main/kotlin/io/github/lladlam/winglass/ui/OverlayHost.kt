@@ -86,6 +86,7 @@ internal fun GlasmioOverlay(
     dim: Color = Color.Transparent,
     onEscapeDismiss: (() -> Unit)? = null,
     containTabFocus: Boolean = false,
+    initialFocusRequester: FocusRequester? = null,
     destination: GlasmioOverlayRegistry? = LocalOverlays.current,
     content: @Composable BoxScope.() -> Unit,
 ) {
@@ -97,6 +98,7 @@ internal fun GlasmioOverlay(
     val escape by rememberUpdatedState(dismissOnEscape)
     val escapeDismiss by rememberUpdatedState(onEscapeDismiss)
     val containTab by rememberUpdatedState(containTabFocus)
+    val initialFocus by rememberUpdatedState(initialFocusRequester)
     val outside by rememberUpdatedState(dismissOnOutsideClick)
     val locals by rememberUpdatedState(currentCompositionLocalContext)
     if (overlays == null) {
@@ -104,13 +106,13 @@ internal fun GlasmioOverlay(
             onDismissRequest = currentDismiss,
             properties = PopupProperties(focusable = currentDismiss != null, dismissOnBackPress = escape && escapeDismiss == null),
         ) {
-            OverlayPane(currentDismiss, currentPane, escape, outside, currentDim, true, escapeDismiss, containTab, currentContent)
+            OverlayPane(currentDismiss, currentPane, escape, outside, currentDim, true, escapeDismiss, containTab, initialFocus, currentContent)
         }
     } else {
         val entry = remember(overlays) {
             OverlayEntry(canOwnFocus = { currentDismiss != null }) { ownsFocus ->
                 CompositionLocalProvider(locals) {
-                    OverlayPane(currentDismiss, currentPane, escape, outside, currentDim, ownsFocus, escapeDismiss, containTab, currentContent)
+                    OverlayPane(currentDismiss, currentPane, escape, outside, currentDim, ownsFocus, escapeDismiss, containTab, initialFocus, currentContent)
                 }
             }
         }
@@ -131,6 +133,7 @@ private fun OverlayPane(
     ownsFocus: Boolean,
     onEscapeDismiss: (() -> Unit)?,
     containTabFocus: Boolean,
+    initialFocusRequester: FocusRequester?,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val focus = remember { FocusRequester() }
@@ -172,7 +175,13 @@ private fun OverlayPane(
         content()
     }
     if (dismiss != null && ownsFocus) {
-        LaunchedEffect(focus) { focus.requestFocus() }
+        LaunchedEffect(focus, initialFocusRequester) {
+            // The focus owner decides between the pane and its opted-in field
+            // once, rather than letting two mount effects steal from each other.
+            if (initialFocusRequester?.requestFocus(FocusDirection.Enter) != true) {
+                focus.requestFocus()
+            }
+        }
     }
 }
 
