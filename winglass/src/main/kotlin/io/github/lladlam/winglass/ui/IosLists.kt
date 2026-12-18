@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.absoluteOffset
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
@@ -387,14 +388,19 @@ fun GlasmioGroupedTableFooter(text: String, modifier: Modifier = Modifier) {
         if (sheet == null) LocalGlassColors.current.secondaryContent else Color.Unspecified)
 }
 
+/** The collapsed date/time accessory uses the pinned 34dp capsule. */
 @Composable
 fun GlasmioListValuePill(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
-    Text(
-        text,
-        modifier.clip(ContinuousRoundedRectangle(17.dp)).background(LocalGlassColors.current.segmentedControlBackground)
-            .clickable(enabled, role = Role.Button, onClick = onClick).padding(horizontal = 12.dp, vertical = 6.dp),
-        style = IosTypography.subheadline,
-    )
+    val colors = LocalGlassColors.current
+    Box(
+        Modifier.offset(x = if (LocalOptionTrailing.current) 2.dp else 0.dp).then(modifier)
+            .height(34.dp).clip(ConvexCapsule).background(colors.segmentedControlBackground)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 11.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text, style = IosTypography.body, color = colors.content.copy(alpha = if (enabled) 1f else 0.4f))
+    }
 }
 
 internal fun listSwipePhysicalSign(atStart: Boolean, direction: LayoutDirection): Float =
