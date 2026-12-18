@@ -973,6 +973,9 @@ private fun portSceneTitle(
         item(key = "dynamic-type-size") {
             GlasmioPopUpButton(IosDynamicTypeSize.entries, size, { size = it },
                 label = { it.displayName },
+                // Keep keyboard focus with this selector when its popup closes,
+                // never when a Search overlay or a different entry owns input.
+                restoreLauncherFocus = LocalPortHeaderActionBinding.current?.active != false,
                 modifier = Modifier.padding(horizontal = 4.dp).semantics {
                     contentDescription = "Dynamic Type size"
                 })
