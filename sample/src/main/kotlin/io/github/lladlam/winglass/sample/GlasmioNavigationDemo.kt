@@ -54,6 +54,7 @@ internal fun GlasmioNavigationDemo(back: () -> Unit) {
     if (TraceNavigationDemo) LaunchedEffect(selected, compact, style) {
         println("WG_NAV_DEMO selected=$selected compact=$compact style=${style.name}")
     }
+    val pageActive = LocalPortHeaderActionBinding.current?.active != false
     val scroll = rememberLazyListState()
     GlasmioPinnedListPage("Navigation", modifier = Modifier.portObservedScroll(scroll), listState = scroll,
         onNavigateBack = back, verticalArrangement = Arrangement.spacedBy(IosCardGroupSpacing)) {
@@ -79,7 +80,11 @@ internal fun GlasmioNavigationDemo(back: () -> Unit) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Toolbars", style = IosTypography.headline, color = LocalGlassColors.current.secondaryContent,
                     modifier = Modifier.padding(horizontal = 20.dp))
-                GlasmioPopUpButton(GlasmioTopBarStyle.entries, style, { styleIndex = it.ordinal }, label = { it.name })
+                // A shared-scene liquid menu must return keyboard focus to its own launcher.
+                GlasmioPopUpButton(
+                    GlasmioTopBarStyle.entries, style, { styleIndex = it.ordinal },
+                    restoreLauncherFocus = pageActive, label = { it.name },
+                )
                 GlasmioTopBar("Title", subtitle = "Subtitle", style = style,
                     actions = { GlasmioIconButton("ellipsis", "More", {}) })
             }
