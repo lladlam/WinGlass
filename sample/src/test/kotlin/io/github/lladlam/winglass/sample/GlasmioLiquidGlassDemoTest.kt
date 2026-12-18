@@ -1,5 +1,6 @@
 package io.github.lladlam.winglass.sample
 
+import androidx.compose.ui.geometry.Offset
 import io.github.lladlam.winglass.core.DefaultGlassDiffusion
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -7,6 +8,20 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class GlasmioLiquidGlassDemoTest {
+    @Test
+    fun horizontallyDominantDragIsNotOwnedByThePreviewInEitherDirection() {
+        assertEquals(LiquidPreviewMouseIntent.Horizontal, liquidPreviewMouseIntent(Offset(52f, -22f), 10f))
+        assertEquals(LiquidPreviewMouseIntent.Horizontal, liquidPreviewMouseIntent(Offset(-52f, -22f), 10f))
+        assertEquals(LiquidPreviewMouseIntent.Horizontal, liquidPreviewMouseIntent(Offset(18f, 18f), 10f))
+    }
+
+    @Test
+    fun smallMotionWaitsButVerticallyDominantMotionStillDragsThePreview() {
+        assertEquals(LiquidPreviewMouseIntent.Pending, liquidPreviewMouseIntent(Offset(10f, -9f), 10f))
+        assertEquals(LiquidPreviewMouseIntent.Vertical, liquidPreviewMouseIntent(Offset(12f, -32f), 10f))
+        assertEquals(LiquidPreviewMouseIntent.Vertical, liquidPreviewMouseIntent(Offset(-4f, 24f), 10f))
+    }
+
     @Test
     fun revealAdvancesAtEachFortyEightDpAndLocksAtTwoForty() {
         var state = LiquidPullState()

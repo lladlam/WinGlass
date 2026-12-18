@@ -89,6 +89,15 @@ internal data class LiquidPullState(val distance: Float = 0f, val unlocked: Bool
     }
 }
 
+internal enum class LiquidPreviewMouseIntent { Pending, Horizontal, Vertical }
+
+internal fun liquidPreviewMouseIntent(travel: Offset, slop: Float): LiquidPreviewMouseIntent {
+    val horizontal = abs(travel.x)
+    val vertical = abs(travel.y)
+    if (maxOf(horizontal, vertical) <= slop) return LiquidPreviewMouseIntent.Pending
+    return if (horizontal >= vertical) LiquidPreviewMouseIntent.Horizontal else LiquidPreviewMouseIntent.Vertical
+}
+
 internal fun liquidVisibleLetters(distance: Float, threshold: Float, unlocked: Boolean): Int {
     if (unlocked) return LiquidSecret.length
     if (!distance.isFinite() || !threshold.isFinite() || threshold <= 0f) return 0
@@ -261,7 +270,7 @@ private fun LiquidPreviewCard() {
                     val first = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                     touched = true
                     pressed = true
-                    var mouseSlop = 0f
+                    var mouseTravel = Offset.Zero
                     var draggingWithMouse = false
                     try {
                         while (true) {
@@ -274,16 +283,24 @@ private fun LiquidPreviewCard() {
                             // Desktop scrollable handles wheel/trackpad and touch; explicitly
                             // accept a mouse drag to expose the same pull-and-rebound interaction.
                             if (change.type == PointerType.Mouse) {
-                                val dy = change.positionChange().y
-                                if (dy != 0f) {
-                                    mouseSlop += dy
-                                    if (draggingWithMouse) {
-                                        applyTrackDrag(dy)
+                                if (change.isConsumed) break
+                                val delta = change.positionChange()
+                                if (draggingWithMouse) {
+                                    if (delta.y != 0f) {
+                                        applyTrackDrag(delta.y)
                                         change.consume()
-                                    } else if (abs(mouseSlop) > viewConfiguration.touchSlop) {
-                                        draggingWithMouse = true
-                                        applyTrackDrag(mouseSlop)
-                                        change.consume()
+                                    }
+                                } else {
+                                    mouseTravel += delta
+                                    when (liquidPreviewMouseIntent(mouseTravel, viewConfiguration.touchSlop)) {
+                                        // Give the ancestor's swipe-back observer the original event.
+                                        LiquidPreviewMouseIntent.Horizontal -> break
+                                        LiquidPreviewMouseIntent.Pending -> Unit
+                                        LiquidPreviewMouseIntent.Vertical -> {
+                                            draggingWithMouse = true
+                                            applyTrackDrag(mouseTravel.y)
+                                            change.consume()
+                                        }
                                     }
                                 }
                             }
