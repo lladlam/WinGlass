@@ -128,7 +128,7 @@ internal fun GlasmioTextEditingDemo(
         ) {
             GlasmioEditableText(
                 value = value.value,
-                onValueChange = { value.value = it },
+                onValueChange = { value.value = preserveUneditedAnnotations(value.value, it) },
                 scrollState = scroll,
                 textStyle = IosTypography.body.copy(color = colors.content, lineHeight = 20.sp),
                 singleLine = false,
