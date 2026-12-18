@@ -113,6 +113,7 @@ object MaterialGlasmioIconResolver : GlasmioIconResolver {
         systemName.startsWith("house") -> Icons.Default.Home
         systemName.startsWith("gear") -> Icons.Default.Settings
         systemName == "face.smiling" -> Icons.Default.SentimentSatisfiedAlt
+        systemName == "heart" -> Icons.Default.FavoriteBorder
         systemName.startsWith("heart") -> Icons.Default.Favorite
         systemName.startsWith("star") -> Icons.Default.Star
         systemName.startsWith("person") -> Icons.Default.Person
