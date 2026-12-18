@@ -29,12 +29,16 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -92,6 +96,7 @@ import io.github.lladlam.winglass.ui.glasmioGroupedListClip
 import io.github.lladlam.winglass.ui.glasmioGroupedListRowBackground
 import io.github.lladlam.winglass.ui.glasmioMenuGesture
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
 /** Interactive Materials catalog and a static-background Adaptive Glass fixture. */
 @Composable
@@ -100,6 +105,9 @@ internal fun GlasmioMaterialsDemo(onAdaptive: () -> Unit, onBack: () -> Unit) {
     var fusion by rememberSaveable { mutableStateOf(false) }
     var favorite by rememberSaveable { mutableStateOf(false) }
     var menuExpanded by remember { mutableStateOf(false) }
+    val pageActive = LocalPortHeaderActionBinding.current?.active != false
+    val currentPageActive by rememberUpdatedState(pageActive)
+    LaunchedEffect(pageActive) { if (!pageActive) menuExpanded = false }
     val scroll = rememberLazyListState()
     val dark = LocalGlassColors.current.isDark
     val wallpaper = remember(dark) {
@@ -153,6 +161,17 @@ internal fun GlasmioMaterialsDemo(onAdaptive: () -> Unit, onBack: () -> Unit) {
             }
         }
         item(key = "material-toolbar") {
+            // The liquid menu shares this focus tree; the ordinary Popup has its own.
+            // Restore only after the outgoing menu is gone and the same launcher is live.
+            val menuFocus = remember { FocusRequester() }
+            val menuScope = rememberCoroutineScope()
+            var focusVisit by remember { mutableStateOf<Any?>(null) }
+            val openMenu: () -> Unit = {
+                if (currentPageActive && !menuExpanded) {
+                    focusVisit = Any()
+                    menuExpanded = true
+                }
+            }
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 GlasmioGroupedList(modifier = Modifier.glasmioGroupedListClip(), framed = false) {
                     GlasmioListRow(
@@ -174,13 +193,23 @@ internal fun GlasmioMaterialsDemo(onAdaptive: () -> Unit, onBack: () -> Unit) {
                     }
                     GlasmioMenu(
                         expanded = menuExpanded,
-                        onExpandedChange = { menuExpanded = it },
+                        onExpandedChange = { if (it) openMenu() else menuExpanded = false },
                         itemCount = 3,
+                        onClosed = {
+                            val closedVisit = focusVisit
+                            if (!menuExpanded && closedVisit != null) menuScope.launch {
+                                withFrameNanos { }
+                                if (focusVisit === closedVisit && currentPageActive && !menuExpanded) {
+                                    focusVisit = null
+                                    menuFocus.requestFocus()
+                                }
+                            }
+                        },
                         anchor = {
-                            val open = { menuExpanded = true }
                             GlasmioIconButton(
-                                onClick = open,
-                                modifier = Modifier.glasmioMenuGesture(open, mouseLongPress = true),
+                                onClick = openMenu,
+                                modifier = Modifier.focusRequester(menuFocus)
+                                    .glasmioMenuGesture(openMenu, mouseLongPress = true),
                             ) { SfIcon("ellipsis", "Example menu") }
                         },
                     ) { backdrop, close ->
