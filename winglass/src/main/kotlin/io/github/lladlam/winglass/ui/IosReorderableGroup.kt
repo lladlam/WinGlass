@@ -5,6 +5,7 @@ import io.github.lladlam.winglass.core.*
 import io.github.lladlam.winglass.glass.*
 import io.github.lladlam.winglass.icons.*
 
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.background
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -24,7 +26,18 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -35,6 +48,7 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -65,6 +79,7 @@ fun <T> GlasmioReorderableGroup(
     val rowHeightPx = with(LocalDensity.current) { 52.dp.roundToPx() }
     var liftedIndex by remember { mutableStateOf<Int?>(null) }
     var dragging by remember { mutableStateOf(false) }
+    var restoreHandleAt by remember { mutableStateOf<Int?>(null) }
     var groupCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val rowCoordinates = remember { mutableMapOf<Int, LayoutCoordinates>() }
     LaunchedEffect(liftedIndex, dragging, rowHeightPx) {
@@ -155,6 +170,32 @@ fun <T> GlasmioReorderableGroup(
                             )
                         }
                     }
+                    val canMove = accessibilityActions.isNotEmpty()
+                    val handleFocus = remember { FocusRequester() }
+                    var focused by remember { mutableStateOf(false) }
+                    var movesOpen by remember { mutableStateOf(false) }
+                    var movedTo by remember { mutableStateOf<Pair<Int, T>?>(null) }
+                    fun openMoves(): Boolean {
+                        if (!canMove || dragging) return false
+                        movedTo = null
+                        movesOpen = true
+                        return true
+                    }
+                    LaunchedEffect(restoreHandleAt, index, canMove) {
+                        if (restoreHandleAt == index) {
+                            withFrameNanos { }
+                            if (restoreHandleAt == index) {
+                                if (canMove) handleFocus.requestFocus()
+                                restoreHandleAt = null
+                            }
+                        }
+                    }
+                    fun moveFromMenu(toIndex: Int) {
+                        if (commitMove(index, toIndex)) movedTo = toIndex to item
+                    }
+                    LaunchedEffect(canMove) {
+                        if (!canMove) movesOpen = false
+                    }
                     Box(
                         modifier = Modifier
                             .swipeBackExcluded()
@@ -177,6 +218,26 @@ fun <T> GlasmioReorderableGroup(
                                 contentDescription = dragHandleContentDescription
                                 role = Role.Button
                                 customActions = accessibilityActions
+                                if (canMove) onClick { openMoves() }
+                            }
+                            .focusRequester(handleFocus)
+                            .onFocusChanged { focused = it.isFocused }
+                            .onPreviewKeyEvent {
+                                if (canMove && (it.key == Key.Enter || it.key == Key.NumPadEnter || it.key == Key.Spacebar)) {
+                                    if (it.type == KeyEventType.KeyUp) openMoves()
+                                    true
+                                } else false
+                            }
+                            .focusable(enabled = canMove)
+                            .drawBehind {
+                                if (focused) {
+                                    val inset = 2.dp.toPx()
+                                    drawRoundRect(
+                                        colors.accent, topLeft = Offset(inset, inset),
+                                        size = Size((size.width - inset * 2).coerceAtLeast(0f), (size.height - inset * 2).coerceAtLeast(0f)),
+                                        cornerRadius = CornerRadius(8.dp.toPx()), style = Stroke(2.dp.toPx()),
+                                    )
+                                }
                             }
                             .padding(start = 12.dp),
                         contentAlignment = Alignment.Center,
@@ -188,8 +249,60 @@ fun <T> GlasmioReorderableGroup(
                             size = 22.dp,
                             fontSize = 17.sp,
                         )
+                        ReorderMovesPopup(
+                            visible = movesOpen, label = dragHandleContentDescription,
+                            moveUp = if (index > 0) moveUpLabel to { moveFromMenu(index - 1) } else null,
+                            moveDown = if (index < items.lastIndex) moveDownLabel to { moveFromMenu(index + 1) } else null,
+                            onDismiss = { movesOpen = false },
+                            onClosed = {
+                                // The drag library can retain focus by visual slot. For a completed
+                                // menu move, follow the moved row rather than the vacated slot.
+                                restoreHandleAt = movedTo?.takeIf { (to, moved) -> items.getOrNull(to) == moved }?.first ?: index
+                                movedTo = null
+                            },
+                        )
                     }
                 }
+            }
+        }
+    }
+}
+
+
+/** A standard, visible action surface for desktop peers that cannot export custom semantics. */
+@Composable
+private fun ReorderMovesPopup(
+    visible: Boolean,
+    label: String,
+    moveUp: Pair<String, () -> Unit>?,
+    moveDown: Pair<String, () -> Unit>?,
+    onDismiss: () -> Unit,
+    onClosed: () -> Unit,
+) {
+    val colors = LocalGlassColors.current
+    val firstFocus = remember { FocusRequester() }
+    GlassPopup(visible, onDismiss, LocalGlassBackdrop.current, alignStart = false, onClosed = onClosed,
+        maxWidth = 200.dp) {
+        Text(
+            label, color = colors.secondaryContent, style = IosTypography.footnote,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+        )
+        listOfNotNull(moveUp, moveDown).forEachIndexed { index, (title, move) ->
+            var focused by remember { mutableStateOf(false) }
+            GlasmioMenuItem(
+                title, { if (visible) { onDismiss(); move() } },
+                Modifier.then(if (index == 0) Modifier.focusRequester(firstFocus) else Modifier)
+                    .onFocusChanged { focused = it.isFocused }
+                    .drawBehind {
+                        if (focused) drawRoundRect(colors.accent.copy(alpha = .25f), cornerRadius = CornerRadius(8.dp.toPx()))
+                    },
+                enabled = visible, reserveIconSpace = false,
+            )
+        }
+        LaunchedEffect(visible) {
+            if (visible) {
+                withFrameNanos { }
+                firstFocus.requestFocus()
             }
         }
     }
