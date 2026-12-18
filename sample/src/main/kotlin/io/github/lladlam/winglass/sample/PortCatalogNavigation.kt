@@ -27,6 +27,20 @@ internal class PortCatalogNavigation {
         } else selected = tab
     }
 
+    /** A sidebar component belongs to the Home directory, not the active tab's hierarchy. */
+    fun selectSidebarComponent(route: String) {
+        if (route !in portSidebarCatalogRoutes) return
+        val home = stacks.getValue("Home")
+        if (home.getOrNull(1)?.route == route) {
+            // Preserve this component's saved entry; only close its deeper drill-down.
+            if (home.size > 2) home.subList(2, home.size).clear()
+        } else {
+            home.subList(1, home.size).clear()
+            home += PortCatalogDestination("Home", route, 1)
+        }
+        selected = "Home"
+    }
+
     fun push(route: String, expected: PortCatalogDestination = stack(selected).last()) {
         val stack = stacks.getValue(selected)
         if (stack.last() != expected || expected.route == route) return

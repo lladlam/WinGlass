@@ -78,13 +78,45 @@ class PortCatalogNavigationTest {
         assertEquals(listOf("Controls", "Navigation", "Lists", "Menus", "Sheets", "Text Editing",
             "Text Styles and Dynamic Type", "Messages"), portSidebarCatalogRoutes)
         val nav = PortCatalogNavigation()
-        nav.select("Materials")
         for (route in portSidebarCatalogRoutes) {
-            nav.push(route)
-            assertEquals(route, nav.stack("Materials").last().route)
+            nav.select("Materials")
+            nav.selectSidebarComponent(route)
+            assertEquals("Home", nav.selected)
+            assertEquals(listOf("Home", route), nav.stack("Home").map { it.route })
+            assertEquals(listOf("Materials"), nav.stack("Materials").map { it.route })
             nav.back()
-            assertEquals("Materials", nav.stack("Materials").last().route)
+            assertEquals("Home", nav.stack("Home").last().route)
         }
+    }
+
+    @Test fun sidebarComponentLeavesTheOriginalSettingsDetailInItsOwnStack() {
+        val nav = PortCatalogNavigation()
+        nav.select("Settings")
+        nav.push("Liquid Glass")
+        val settings = nav.stack("Settings").last()
+        nav.selectSidebarComponent("Liquid Glass") // Not a component shortcut.
+        assertEquals("Settings", nav.selected)
+        assertEquals(settings, nav.visibleTabEntries().last())
+        nav.selectSidebarComponent("Controls")
+        assertEquals("Home", nav.selected)
+        assertEquals(listOf("Home", "Controls"), nav.visibleTabEntries().map { it.route })
+        nav.back()
+        assertEquals(listOf("Home"), nav.visibleTabEntries().map { it.route })
+        nav.select("Settings")
+        assertEquals(settings, nav.visibleTabEntries().last())
+    }
+
+    @Test fun sidebarReselectsTheSameHomeEntryAndReplacesAnUnrelatedBranch() {
+        val nav = PortCatalogNavigation()
+        nav.selectSidebarComponent("Controls")
+        val original = nav.stack("Home").last()
+        nav.push("Text Editing")
+        nav.selectSidebarComponent("Controls")
+        assertEquals(2, nav.stack("Home").size)
+        assertTrue(original === nav.stack("Home").last())
+        nav.push("Text Editing")
+        nav.selectSidebarComponent("Lists")
+        assertEquals(listOf("Home", "Lists"), nav.stack("Home").map { it.route })
     }
 
     @Test fun sidebarFilterFindsRouteAndDisplayAliasWithoutChangingTheDestinationKey() {

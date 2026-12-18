@@ -312,7 +312,7 @@ private data class CatalogSearchAnchor(val window: IntSize, val bounds: Rect) {
                                 else navigation.select(key)
                             },
                             onSearchRowPosition = { sidebarSearchRowBounds = CatalogSearchAnchor(windowSize, it) },
-                            onComponent = open,
+                            onComponent = navigation::selectSidebarComponent,
                         )
                     },
                     LocalGlasmioExternalPinnedToolbar provides true,
