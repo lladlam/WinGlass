@@ -23,6 +23,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
@@ -349,8 +350,17 @@ private fun LiquidPreviewCard() {
                 Row(Modifier.fillMaxWidth().padding(horizontal = inset, vertical = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(gap),
                     verticalAlignment = Alignment.CenterVertically) {
-                    GlasmioButton({ if (!pull.unlocked) scope.launch { scrollTo(trackExtent.toFloat(), 650) } },
-                        size = GlasmioButtonSize.Medium) { SfIcon("line.3.horizontal.decrease", "Go to bottom") }
+                    GlasmioButton({
+                        if (!pull.unlocked) {
+                            // Keyboard and accessibility actions do not pass through the
+                            // card's pointer observer. User intent supersedes the demo peek.
+                            touched = true
+                            scope.launch { scrollTo(trackExtent.toFloat(), 650) }
+                        }
+                    }, modifier = Modifier.onFocusChanged { focus ->
+                        // The preview must not move underneath keyboard interaction.
+                        if (focus.isFocused && !pull.unlocked) touched = true
+                    }, size = GlasmioButtonSize.Medium) { SfIcon("line.3.horizontal.decrease", "Go to bottom") }
                     GlassSurface(
                         Modifier.weight(1f).height(48.dp).testTag("liquid-glass-oakridge-field")
                             .semantics { stateDescription = if (count == 0) "Search" else LiquidSecret.take(count) }
