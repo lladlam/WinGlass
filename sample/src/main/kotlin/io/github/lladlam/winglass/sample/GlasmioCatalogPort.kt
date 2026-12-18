@@ -282,7 +282,10 @@ private data class CatalogSearchAnchor(val window: IntSize, val bounds: Rect) {
                     glasmioTopNavigationPreferredWidth(tabs, prefs.separateNavigationItem, viewport.width >= 640.dp)
                 val chrome: @Composable androidx.compose.foundation.layout.BoxScope.(PaddingValues) -> Unit = { padding ->
                     Box(Modifier.fillMaxSize().padding(padding)) {
-                        PortCatalogChrome(navigation, currentPage, motion, headerRegistry, titleWidths, headerAvailable, fullTabsWidth)
+                        PortCatalogChrome(
+                            navigation, currentPage, motion, headerRegistry, titleWidths, headerAvailable, fullTabsWidth,
+                            dark = prefs.dark, onToggleAppearance = { update(prefs.copy(dark = !prefs.dark)) },
+                        )
                     }
                 }
                 val topSides: @Composable () -> GlasmioTopNavigationSides = {
@@ -441,6 +444,8 @@ private fun PortCatalogChrome(
     widths: PortSceneTitleWidths,
     headerAvailable: Boolean,
     naturalTabsWidth: androidx.compose.ui.unit.Dp,
+    dark: Boolean,
+    onToggleAppearance: () -> Unit,
 ) {
     val direction = LocalLayoutDirection.current
     val density = LocalDensity.current
@@ -461,10 +466,20 @@ private fun PortCatalogChrome(
         val keyText = key.toString()
         val endpoint = if (ownsInput) activeDestination else widths.entryFor(keyText)
         val backVisible = portSceneShowsBack(keyText)
-        val actions = if (!headerAvailable) null else if (ownsInput) {
+        val customActions = if (!headerAvailable) null else if (ownsInput) {
             // An earlier instance with the same route/depth must never open a menu.
             headerRegistry.actionsFor(activeDestination, activeDestination, false)
         } else headerRegistry.endpointFor { it.contentKey == keyText }?.second
+        val appearance: PortHeaderActions? = if (headerAvailable && portUsesDefaultAppearance(keyText)) {
+            { interactive ->
+                GlasmioToolbarVisualIconButton(
+                    if (dark) "sun.max" else "moon",
+                    if (dark) "Light appearance" else "Dark appearance",
+                    onToggleAppearance, enabled = interactive,
+                )
+            }
+        } else null
+        val actions = customActions ?: appearance
         val folded = sharedTop && endpoint?.let {
             widths.isFolded(it, density.density, density.fontScale, direction)
         } == true
@@ -482,10 +497,11 @@ private fun PortCatalogChrome(
             } else null,
             trailing = actions?.let { content ->
                 GlasmioPinnedToolbarGroup(
-                    key = "primary", visualKey = endpoint?.let(::PortSceneIdentity) ?: keyText,
+                    key = "primary", visualKey = if (customActions == null) "appearance.toggle"
+                    else endpoint?.let(::PortSceneIdentity) ?: keyText,
                     onMeasured = { measure(false, it) },
                 ) { interactive ->
-                    val report: ((Int) -> Unit)? = if (folded || endpoint == null) null else { width ->
+                    val report: ((Int) -> Unit)? = if (customActions == null || folded || endpoint == null) null else { width ->
                         widths.recordNatural(endpoint, width, density.density, density.fontScale, direction)
                     }
                     CompositionLocalProvider(LocalPortHeaderFolded provides folded,
@@ -497,6 +513,9 @@ private fun PortCatalogChrome(
 }
 
 private val portActionRoutes = setOf("Lists", "Menus")
+internal fun portUsesDefaultAppearance(contentKey: String): Boolean =
+    contentKey.substringAfterLast('/') !in portActionRoutes
+
 internal fun portSceneShowsBack(contentKey: String): Boolean {
     val path = contentKey.split('/', limit = 3)
     return path.getOrNull(1) != "0" || path.last() == "Materials"
@@ -548,10 +567,11 @@ internal class PortSceneTitleWidths {
     }
 
     fun naturalSides(page: PortCatalogDestination, density: Float, fontScale: Float, direction: LayoutDirection): Pair<Int, Int>? {
+        if (portUsesDefaultAppearance(page.contentKey)) return null // the single default action cannot be folded
         val state = entries[PortSceneIdentity(page)]
         fun Measure?.valid() = this?.takeIf { it.density == density && it.fontScale == fontScale && it.direction == direction }?.width
         val leading = if (portSceneShowsBack(page.contentKey)) state?.leading.valid()?.takeIf { it > 0 } ?: return null else 0
-        val trailing = if (page.route in portActionRoutes) state?.naturalTrailing.valid() ?: return null else 0
+        val trailing = state?.naturalTrailing.valid() ?: return null
         return leading to trailing
     }
 
@@ -565,8 +585,9 @@ internal class PortSceneTitleWidths {
         val state = page?.let { entries[PortSceneIdentity(it)] }
         fun Measure?.valid() = this?.takeIf { it.density == density && it.fontScale == fontScale && it.direction == direction }?.width
         val leading = if (portSceneShowsBack(key)) state?.leading.valid() ?: kotlin.math.ceil(52 * density).toInt() else 0
-        val trailing = if (key.substringAfterLast('/') in portActionRoutes) state?.trailing.valid()
-            ?: kotlin.math.ceil(190 * density * maxOf(1f, fontScale)).toInt() else 0
+        val trailing = state?.trailing.valid() ?: if (portUsesDefaultAppearance(key)) {
+            defaultAppearanceWidth(density)
+        } else kotlin.math.ceil(190 * density * maxOf(1f, fontScale)).toInt()
         return leading to trailing
     }
 
@@ -574,9 +595,13 @@ internal class PortSceneTitleWidths {
         val state = entries[PortSceneIdentity(page)]
         fun Measure?.valid() = this?.takeIf { it.density == density && it.fontScale == fontScale && it.direction == direction }?.width
         val leading = if (portSceneShowsBack(page.contentKey)) state?.leading.valid() ?: return null else 0
-        val trailing = if (page.route in portActionRoutes) state?.trailing.valid() ?: return null else 0
+        val trailing = state?.trailing.valid() ?: if (portUsesDefaultAppearance(page.contentKey)) {
+            defaultAppearanceWidth(density)
+        } else return null
         return leading to trailing
     }
+
+    private fun defaultAppearanceWidth(density: Float): Int = kotlin.math.ceil(52 * density).toInt()
 }
 
 internal fun portNeedsHeaderOverflow(viewport: Int, tabs: Int, leading: Int, trailing: Int, margin: Int, gap: Int): Boolean {

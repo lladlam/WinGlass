@@ -37,10 +37,27 @@ class PortSceneTitleWidthsTest {
         assertNull(widths.sides(reopened, 1f, 1f, ltr))
     }
 
-    @Test fun emptyRootSidesDoNotWaitForNonexistentActions() {
+    @Test fun defaultAppearanceReservesWidthUntilEachEndpointIsMeasured() {
         val widths = PortSceneTitleWidths()
         val home = PortCatalogDestination("Home", "Home", 0)
-        assertEquals(0 to 0, widths.sides(home, 1f, 1f, ltr))
+        val about = PortCatalogDestination("About", "About", 0)
+        assertEquals(0 to 52, widths.sides(home, 1f, 1f, ltr))
+        assertEquals(0 to 65, widths.endpointSides(home.contentKey, null, 1.25f, 1f, rtl))
+        widths.mount(home)
+        widths.measure(home, false, 46, 1f, 1f, ltr)
+        assertEquals(0 to 46, widths.sides(home, 1f, 1f, ltr))
+        assertEquals(0 to 52, widths.sides(home, 1f, 1f, rtl))
+        assertEquals(0 to 52, widths.sides(about, 1f, 1f, ltr))
+        assertNull(widths.naturalSides(home, 1f, 1f, ltr))
+    }
+
+    @Test fun onlyRoutesWithOwnActionsReplaceTheDefaultAppearance() {
+        listOf("Home", "Materials", "Settings", "About", "Search", "Controls", "Liquid Glass").forEach {
+            assertTrue(portUsesDefaultAppearance(PortCatalogDestination("Home", it, 1).contentKey))
+        }
+        listOf("Lists", "Menus").forEach {
+            assertFalse(portUsesDefaultAppearance(PortCatalogDestination("Home", it, 1).contentKey))
+        }
     }
     @Test fun foldedAndAnimatingWidthsNeverReplaceUnfoldedNaturalMeasurement() {
         val entry = PortCatalogDestination("Home", "Lists", 1)
