@@ -322,26 +322,34 @@ private fun LiquidPreviewCard() {
             }
         },
         overlayContent = {
-            Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(16.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                GlasmioButton({ if (!pull.unlocked) scope.launch { scrollTo(trackExtent.toFloat(), 650) } },
-                    size = GlasmioButtonSize.Medium) { SfIcon("line.3.horizontal.decrease", "Go to bottom") }
-                GlassSurface(
-                    Modifier.weight(1f).height(48.dp).testTag("liquid-glass-oakridge-field")
-                        .semantics { stateDescription = if (count == 0) "Search" else LiquidSecret.take(count) }
-                        .then(if (pull.unlocked) Modifier.clickable { scope.launch { scrollTo(trackExtent.toFloat(), 650) } } else Modifier),
-                    shape = ContinuousRoundedRectangle(24.dp), material = NavigationGlassMaterial.RegularMedium,
-                ) {
-                    Row(Modifier.fillMaxSize().padding(horizontal = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        SfIcon("magnifyingglass", null, size = 17.dp)
-                        if (count == 0) Text("Search", style = IosTypography.body, color = colors.tertiaryContent)
-                        else Row(verticalAlignment = Alignment.CenterVertically) {
-                            repeat(count) { LiquidLetter(it, pull.unlocked, colors.content) }
-                            val blink by animateFloatAsState(if (cursor) 1f else 0f, tween(150), label = "Moof cursor")
-                            Box(Modifier.padding(start = 1.dp).size(2.dp, 18.dp).alpha(blink).background(colors.accent))
+            BoxWithConstraints(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+                // Reserve room for the complete prompt and animated letters before
+                // squeezing the field. Keep the same controls, height and order.
+                val compact = maxWidth < 204.dp
+                val inset = if (compact) 8.dp else 16.dp
+                val gap = if (compact) 6.dp else 10.dp
+                val fieldInset = if (compact) 8.dp else 12.dp
+                Row(Modifier.fillMaxWidth().padding(horizontal = inset, vertical = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(gap),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    GlasmioButton({ if (!pull.unlocked) scope.launch { scrollTo(trackExtent.toFloat(), 650) } },
+                        size = GlasmioButtonSize.Medium) { SfIcon("line.3.horizontal.decrease", "Go to bottom") }
+                    GlassSurface(
+                        Modifier.weight(1f).height(48.dp).testTag("liquid-glass-oakridge-field")
+                            .semantics { stateDescription = if (count == 0) "Search" else LiquidSecret.take(count) }
+                            .then(if (pull.unlocked) Modifier.clickable { scope.launch { scrollTo(trackExtent.toFloat(), 650) } } else Modifier),
+                        shape = ContinuousRoundedRectangle(24.dp), material = NavigationGlassMaterial.RegularMedium,
+                    ) {
+                        Row(Modifier.fillMaxSize().padding(horizontal = fieldInset),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            SfIcon("magnifyingglass", null, size = 17.dp)
+                            if (count == 0) Text("Search", style = IosTypography.body, color = colors.tertiaryContent, maxLines = 1)
+                            else Row(verticalAlignment = Alignment.CenterVertically) {
+                                repeat(count) { LiquidLetter(it, pull.unlocked, colors.content) }
+                                val blink by animateFloatAsState(if (cursor) 1f else 0f, tween(150), label = "Moof cursor")
+                                Box(Modifier.padding(start = 1.dp).size(2.dp, 18.dp).alpha(blink).background(colors.accent))
+                            }
                         }
                     }
                 }
