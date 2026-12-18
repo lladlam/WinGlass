@@ -164,7 +164,7 @@ fun GlasmioCascadingMenu(
                         Box(Modifier.height(headerContentHeight)) { headerContent { if (takeHeader) activate(it) } }
                         DesktopCascadeSeparator(columns)
                     } else if (headerActions.isNotEmpty()) {
-                        DesktopCascadeActionBar(headerActions, metrics.header, takeHeader, activate)
+                        DesktopCascadeActionBar(headerActions, checkNotNull(metrics.actions), takeHeader, activate)
                         DesktopCascadeSeparator(columns)
                     }
                     DesktopCascadeRows(stage, items, backdrop, expanded, pivot) { action ->
@@ -181,7 +181,7 @@ fun GlasmioCascadingMenu(
                     Box(Modifier.height(headerContentHeight)) { headerContent(execute) }
                     DesktopCascadeSeparator(columns)
                 } else if (headerActions.isNotEmpty()) {
-                    DesktopCascadeActionBar(headerActions, metrics.header, expanded, execute)
+                    DesktopCascadeActionBar(headerActions, checkNotNull(metrics.actions), expanded, execute)
                     DesktopCascadeSeparator(columns)
                 }
                 CascadingItems(items, backdrop, close)

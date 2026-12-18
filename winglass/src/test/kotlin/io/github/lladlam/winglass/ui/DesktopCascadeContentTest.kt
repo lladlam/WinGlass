@@ -15,6 +15,21 @@ class DesktopCascadeContentTest {
         assertEquals(179, with(Density(1.28f)) { cascadeRowsHeight(listOf(child,multiline)) })
     }
 
+    @Test fun headerRetainsNormalInsetsAndFirstReclaimsPaddingOnCompactWidths() {
+        assertEquals(CascadeHeaderGrid(3, 92, 8, 1, 1), planCascadeHeader(3, 276, 61, 8, 2, 48))
+        assertEquals(CascadeHeaderGrid(3, 67, 3, 1, 1), planCascadeHeader(3, 202, 61, 8, 2, 48))
+    }
+
+    @Test fun headerFlowsIntoMoreRowsWithoutDroppingAnyAction() {
+        assertEquals(CascadeHeaderGrid(2, 82, 8, 2, 1), planCascadeHeader(3, 164, 61, 8, 2, 48))
+        assertEquals(CascadeHeaderGrid(1, 54, 2, 3, 2), planCascadeHeader(3, 54, 61, 8, 2, 48))
+    }
+
+    @Test fun gridKeepsALargeFontOrLongCheckedCaptionReachableInAVerySmallViewport() {
+        assertEquals(CascadeHeaderGrid(1, 1, 0, 2, 2), planCascadeHeader(2, 0, 140, 16, 4, 96))
+        assertEquals(CascadeHeaderGrid(1, 128, 4, 4, 2), planCascadeHeader(4, 128, 135, 16, 4, 96))
+    }
+
     @Test fun reserveCheckColumnWithoutReservingUnusedIconSlots() {
         val plainChecked = GlasmioCascadingMenuItem("Checked", checked = true)
         val explicitUnchecked = GlasmioCascadingMenuItem("Unchecked", checked = false)
