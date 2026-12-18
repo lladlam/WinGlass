@@ -6,6 +6,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.automirrored.outlined.Reply
@@ -90,6 +91,8 @@ object MaterialGlasmioIconResolver : GlasmioIconResolver {
         systemName == "plus" || systemName.startsWith("plus.") -> Icons.Default.Add
         systemName == "minus" || systemName.startsWith("minus.") -> Icons.Default.Remove
         systemName.startsWith("chevron.backward") || systemName.startsWith("arrow.backward") -> Icons.AutoMirrored.Filled.ArrowBack
+        // Disclosure has no shaft; keep the logical RTL direction of the symbol.
+        systemName == "chevron.forward" -> Icons.AutoMirrored.Filled.KeyboardArrowRight
         systemName.startsWith("chevron.forward") || systemName.startsWith("arrow.forward") -> Icons.AutoMirrored.Filled.ArrowForward
         systemName.startsWith("arrowshape.turn.up.left") -> Icons.AutoMirrored.Outlined.Reply
         systemName.startsWith("document.on.clipboard") || systemName.startsWith("doc.on.clipboard") -> Icons.Outlined.ContentPaste
