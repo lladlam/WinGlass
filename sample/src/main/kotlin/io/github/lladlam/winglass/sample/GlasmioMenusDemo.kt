@@ -10,12 +10,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import io.github.lladlam.winglass.core.IosTypography
+import io.github.lladlam.winglass.core.LocalGlassColors
 import io.github.lladlam.winglass.icons.SfIcon
 import io.github.lladlam.winglass.glass.glasmioMenuAnchor
 import io.github.lladlam.winglass.glass.rememberGlasmioMenuAnchorState
@@ -92,10 +94,10 @@ internal fun GlasmioMenusDemo(dark: Boolean, onDark: (Boolean) -> Unit) {
             if (!toolbarBound) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { headerActions(true) }
         }
         GlasmioGroupedList {
-            GlasmioListRow("Pop-up Button", showTopSeparator = false, trailing = {
-                GlasmioPopUpButton(listOf("Default", "Recent", "Name"), selection.takeIf { it in listOf("Default", "Recent", "Name") } ?: "Default",
-                    { selection = it; result = it }, label = { it })
-            })
+            MenusPopupRow(selection.takeIf { it in MenusPopupChoices } ?: MenusPopupChoices.first()) {
+                selection = it
+                result = it
+            }
             GlasmioListRow("Alert", modifier = Modifier.focusRequester(alertLauncher), onClick = { alert = true })
             GlasmioListRow("Input Alert", modifier = Modifier.focusRequester(nameLauncher), onClick = { inputAlert = true })
         }
@@ -154,5 +156,38 @@ private fun RestoreMenuLauncherOnExit(launcher: FocusRequester, restore: (FocusR
     val onExit by rememberUpdatedState(restore)
     DisposableEffect(launcher) {
         onDispose { onExit(launcher) }
+    }
+}
+
+private val MenusPopupChoices = listOf("Default", "Recent", "Name")
+
+@Composable
+private fun MenusPopupRow(selected: String, onSelected: (String) -> Unit) {
+    // Measure both children at the full available width rather than squeezing the title
+    // beside the button. The same anchor node stays mounted when the row reflows, so the
+    // active popup, chosen value and keyboard focus do not depend on the layout branch.
+    Layout(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+        content = {
+            Text("Pop-up Button", style = IosTypography.body, color = LocalGlassColors.current.content)
+            Box {
+                GlasmioPopUpButton(MenusPopupChoices, selected, onSelected, restoreLauncherFocus = true, label = { it })
+            }
+        },
+    ) { measurables, constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val title = measurables[0].measure(loose)
+        val selector = measurables[1].measure(loose)
+        val width = constraints.maxWidth
+        val inline = title.width + 12.dp.roundToPx() + selector.width <= width
+        val inset = 8.dp.roundToPx()
+        val contentHeight = if (inline) maxOf(52.dp.roundToPx(), title.height, selector.height)
+            else 2 * inset + title.height + 4.dp.roundToPx() + selector.height
+        val height = contentHeight.coerceIn(constraints.minHeight, constraints.maxHeight)
+        layout(width, height) {
+            title.placeRelative(0, if (inline) (height - title.height) / 2 else inset)
+            selector.placeRelative(width - selector.width, if (inline) (height - selector.height) / 2
+                else inset + title.height + 4.dp.roundToPx())
+        }
     }
 }

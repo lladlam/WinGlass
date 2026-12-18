@@ -14,8 +14,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -28,6 +32,7 @@ import io.github.lladlam.winglass.core.IosTypography
 import io.github.lladlam.winglass.glass.LocalBlurBackdrop
 import io.github.lladlam.winglass.glass.render.Backdrop
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @Composable
 fun GlasmioTooltip(text: String, modifier: Modifier = Modifier, anchor: @Composable () -> Unit) {
@@ -241,12 +246,31 @@ private fun CascadingItems(
 fun <T> GlasmioPopUpButton(
     options: List<T>, selected: T, onSelected: (T) -> Unit,
     modifier: Modifier = Modifier, label: (T) -> String,
+) = GlasmioPopUpButton(options, selected, onSelected, modifier, restoreLauncherFocus = false, label = label)
+
+/** [restoreLauncherFocus] returns focus to the popup button after its menu has unmounted. */
+@Composable
+fun <T> GlasmioPopUpButton(
+    options: List<T>, selected: T, onSelected: (T) -> Unit,
+    modifier: Modifier = Modifier, restoreLauncherFocus: Boolean, label: (T) -> String,
 ) {
     var open by remember { mutableStateOf(false) }
-    GlasmioMenu(open, { open = it }, options.size, modifier, anchor = {
+    val launcher = if (restoreLauncherFocus) remember { FocusRequester() } else null
+    val scope = if (restoreLauncherFocus) rememberCoroutineScope() else null
+    val restore: (() -> Unit)? = if (launcher != null && scope != null) {
+        {
+            scope.launch {
+                // Do not move focus into an obsolete branch during the menu's closing morph.
+                withFrameNanos { }
+                if (!open) launcher.requestFocus()
+            }
+        }
+    } else null
+    GlasmioMenu(open, { open = it }, options.size, modifier, onClosed = restore, anchor = {
         GlasmioButton(
             { open = true },
-            Modifier.glasmioMenuGesture(onOpenMenu = { open = true }, mouseLongPress = true),
+            (if (launcher != null) Modifier.focusRequester(launcher) else Modifier)
+                .glasmioMenuGesture(onOpenMenu = { open = true }, mouseLongPress = true),
         ) { Text(label(selected)) }
     }) { backdrop, close ->
         options.forEach { option ->
