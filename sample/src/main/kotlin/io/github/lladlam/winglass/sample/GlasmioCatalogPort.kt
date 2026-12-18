@@ -891,11 +891,14 @@ private fun portSceneTitle(
     }
 }
 
+// Keep literal version identifiers in source order even inside an RTL row.
+private fun aboutMetadataToken(value: String): String = "\u2066$value\u2069"
+
 @Composable private fun PortAbout() {
     val uri = LocalUriHandler.current
     GlasmioGroupedList {
-        GlasmioListRow("WinGlass", detail = CatalogBuildInfo.version ?: "Unavailable", showTopSeparator = false)
-        GlasmioListRow("Glasmio reference", subtitle = GlasmioReferenceRevision, detail = GlasmioReferenceVersion)
+        GlasmioListRow("WinGlass", detail = CatalogBuildInfo.version?.let(::aboutMetadataToken) ?: "Unavailable", showTopSeparator = false)
+        GlasmioListRow("Glasmio reference", subtitle = aboutMetadataToken(GlasmioReferenceRevision), detail = aboutMetadataToken(GlasmioReferenceVersion))
         GlasmioListRow("Apache License 2.0", onClick = { uri.openUri("https://www.apache.org/licenses/LICENSE-2.0") })
         GlasmioListRow("GitHub", onClick = { uri.openUri("https://github.com/NEORUAA/Glasmio") })
     }
