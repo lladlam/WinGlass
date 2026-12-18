@@ -57,6 +57,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.input.key.Key
@@ -141,6 +142,7 @@ import java.util.prefs.BackingStoreException
 import java.util.prefs.Preferences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private data class PortCatalogEntry(val route: String, val icon: String, val subtitle: String, val title: String = route)
@@ -962,13 +964,46 @@ private fun portSceneTitle(
 @Composable private fun PortSheets() {
     var sheet by rememberSaveable { mutableStateOf(false) }
     var actionSheet by rememberSaveable { mutableStateOf(false) }
+    val pageActive = LocalPortHeaderActionBinding.current?.active != false
+    val currentPageActive by rememberUpdatedState(pageActive)
+    val sheetLauncher = remember { FocusRequester() }
+    val actionsLauncher = remember { FocusRequester() }
+    val launcherScope = rememberCoroutineScope()
+    var focusSession by remember { mutableStateOf<SheetLauncherFocusSession?>(null) }
+    LaunchedEffect(pageActive) {
+        if (!pageActive) focusSession = null
+    }
+    fun launch(kind: SheetLauncherKind) {
+        if (sheet || actionSheet || !currentPageActive) return
+        focusSession = SheetLauncherFocusSession(kind)
+        when (kind) {
+            SheetLauncherKind.Sheet -> sheet = true
+            SheetLauncherKind.Actions -> actionSheet = true
+        }
+    }
+    val restoreLauncher: (SheetLauncherFocusSession) -> Unit = { closing ->
+        launcherScope.launch {
+            // The desktop uses a shared focus tree, unlike Android's separate dialog.
+            // The unmount observer runs after the sheet has reached Hidden.
+            androidx.compose.runtime.withFrameNanos { }
+            if (focusSession === closing && currentPageActive && !sheet && !actionSheet) {
+                focusSession = null
+                when (closing.kind) {
+                    SheetLauncherKind.Sheet -> sheetLauncher.requestFocus()
+                    SheetLauncherKind.Actions -> actionsLauncher.requestFocus()
+                }
+            }
+        }
+    }
     var checked by rememberSaveable { mutableStateOf(true) }
     var sheetText by rememberSaveable { mutableStateOf("") }
     val sheetListState = rememberLazyListState()
     val sheetEdgeProgress = rememberGlasmioHeaderScrollEdgeState(sheetListState)
     GlasmioGroupedList {
-        GlasmioListRow("Sheet", showTopSeparator = false, onClick = { sheet = true })
-        GlasmioListRow("Action Sheet", onClick = { actionSheet = true })
+        GlasmioListRow("Sheet", modifier = Modifier.focusRequester(sheetLauncher),
+            showTopSeparator = false, onClick = { launch(SheetLauncherKind.Sheet) })
+        GlasmioListRow("Action Sheet", modifier = Modifier.focusRequester(actionsLauncher),
+            onClick = { launch(SheetLauncherKind.Actions) })
     }
     GlasmioSheetScrollSource(sheetListState) {
         GlasmioBottomSheet(
@@ -983,6 +1018,7 @@ private fun portSceneTitle(
                 })
             },
         ) {
+            RestoreSheetLauncherOnUnmount(focusSession?.takeIf { it.kind == SheetLauncherKind.Sheet }, restoreLauncher)
             val sheetPadding = LocalGlasmioSheetContentPadding.current
             val doneHeight = GlasmioButtonDefaults.LargeHeight
             val footerPadding = 16.dp
@@ -1043,10 +1079,28 @@ private fun portSceneTitle(
         }
     }
     GlasmioBottomSheet(visible = actionSheet, fitContent = true, title = "Actions", showDefaultTitle = false, onDismissRequest = { actionSheet = false }) {
+        RestoreSheetLauncherOnUnmount(focusSession?.takeIf { it.kind == SheetLauncherKind.Actions }, restoreLauncher)
         GlasmioActionSheetContent("Actions", message = "Choose an action") {
             GlasmioListRow("Share", systemName = "square.and.arrow.up", showTopSeparator = false, onClick = { actionSheet = false })
             GlasmioListRow("Duplicate", systemName = "plus.square.on.square", onClick = { actionSheet = false })
             GlasmioListRow("Cancel", onClick = { actionSheet = false })
         }
+    }
+}
+
+private enum class SheetLauncherKind { Sheet, Actions }
+
+// Identity distinguishes an earlier outgoing sheet from any replacement or reopen.
+private class SheetLauncherFocusSession(val kind: SheetLauncherKind)
+
+@Composable
+private fun RestoreSheetLauncherOnUnmount(
+    session: SheetLauncherFocusSession?,
+    restore: (SheetLauncherFocusSession) -> Unit,
+) {
+    if (session == null) return
+    val onUnmount by rememberUpdatedState(restore)
+    DisposableEffect(session) {
+        onDispose { onUnmount(session) }
     }
 }
