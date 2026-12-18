@@ -69,6 +69,9 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.font.FontWeight
@@ -92,6 +95,16 @@ data class GlasmioColorPickerLabels(
 )
 
 private val ColorPickerSwatchShape = ContinuousRoundedRectangle(16.dp)
+
+internal fun colorPickerHexLabel(color: Color): String =
+    "#" + (color.toArgb() and 0x00FF_FFFF).toString(16).uppercase().padStart(6, '0')
+
+/** The painted color alone carries no accessible name. Normalize the label to opaque RGB. */
+private fun Modifier.colorPickerChoice(color: Color, isSelected: Boolean): Modifier = semantics {
+    contentDescription = colorPickerHexLabel(color)
+    role = Role.RadioButton
+    selected = isSelected
+}
 
 private val IosColorGrid = listOf(
     listOf(0xFFFEFFFE, 0xFFEBEBEB, 0xFFD6D6D6, 0xFFC2C2C2, 0xFFADADAD, 0xFF999999, 0xFF858585, 0xFF707070, 0xFF5C5C5C, 0xFF474747, 0xFF333333, 0xFF000000),
@@ -177,13 +190,15 @@ fun GlasmioColorPicker(
                         IosColorGrid.forEach { row ->
                             Row(Modifier.fillMaxWidth().weight(1f)) {
                                 row.forEach { swatch ->
+                                    val chosen = swatch.toArgb() == color.copy(alpha = 1f).toArgb()
                                     Box(
-                                        Modifier.weight(1f).fillMaxSize().background(swatch).clickable {
+                                        Modifier.weight(1f).fillMaxSize().background(swatch)
+                                            .colorPickerChoice(swatch, chosen).clickable {
                                             color = swatch.copy(alpha = opacity)
                                             onColorSelected(color)
                                         },
                                     ) {
-                                        if (swatch.toArgb() == color.copy(alpha = 1f).toArgb()) {
+                                        if (chosen) {
                                             Box(Modifier.fillMaxSize().border(3.dp, Color.White))
                                         }
                                     }
@@ -191,7 +206,7 @@ fun GlasmioColorPicker(
                             }
                         }
                     }
-                    1 -> SpectrumPicker { next ->
+                    1 -> SpectrumPicker(color) { next ->
                         color = next.copy(alpha = opacity)
                         onColorSelected(color)
                     }
@@ -446,7 +461,7 @@ private fun ColorDot(
 ) {
     val selected = swatch.toArgb() == selectedColor.copy(alpha = 1f).toArgb()
     Box(
-        Modifier.size(30.dp).clip(CircleShape).background(swatch).clickable {
+        Modifier.size(30.dp).clip(CircleShape).background(swatch).colorPickerChoice(swatch, selected).clickable {
             onSelected(swatch.copy(alpha = opacity))
         },
         contentAlignment = Alignment.Center,
@@ -456,10 +471,14 @@ private fun ColorDot(
 }
 
 @Composable
-private fun SpectrumPicker(onColor: (Color) -> Unit) {
+private fun SpectrumPicker(selectedColor: Color, onColor: (Color) -> Unit) {
     val spectrum = listOf(0xFFFF3B30, 0xFFFF9500, 0xFFFFCC00, 0xFF34C759, 0xFF00C7BE, 0xFF0088FF, 0xFF5856D6, 0xFFAF52DE, 0xFFFF2D55).map(::Color)
     Row(Modifier.fillMaxSize().clip(ColorPickerSwatchShape)) {
-        spectrum.forEach { swatch -> Box(Modifier.weight(1f).fillMaxSize().background(swatch).clickable { onColor(swatch) }) }
+        spectrum.forEach { swatch ->
+            val chosen = swatch.toArgb() == selectedColor.copy(alpha = 1f).toArgb()
+            Box(Modifier.weight(1f).fillMaxSize().background(swatch)
+                .colorPickerChoice(swatch, chosen).clickable { onColor(swatch) })
+        }
     }
 }
 
