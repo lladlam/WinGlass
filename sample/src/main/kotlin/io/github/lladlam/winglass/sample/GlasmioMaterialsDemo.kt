@@ -90,6 +90,7 @@ import io.github.lladlam.winglass.scaffold.LocalGlasmioSharedTopTabs
 import io.github.lladlam.winglass.core.IosPageHorizontalPadding
 import io.github.lladlam.winglass.ui.glasmioGroupedListClip
 import io.github.lladlam.winglass.ui.glasmioGroupedListRowBackground
+import io.github.lladlam.winglass.ui.glasmioMenuGesture
 import kotlin.math.roundToInt
 
 /** Interactive Materials catalog and a static-background Adaptive Glass fixture. */
@@ -175,7 +176,13 @@ internal fun GlasmioMaterialsDemo(onAdaptive: () -> Unit, onBack: () -> Unit) {
                         expanded = menuExpanded,
                         onExpandedChange = { menuExpanded = it },
                         itemCount = 3,
-                        anchor = { GlasmioIconButton(onClick = { menuExpanded = !menuExpanded }) { SfIcon("ellipsis", "Example menu") } },
+                        anchor = {
+                            val open = { menuExpanded = true }
+                            GlasmioIconButton(
+                                onClick = open,
+                                modifier = Modifier.glasmioMenuGesture(open, mouseLongPress = true),
+                            ) { SfIcon("ellipsis", "Example menu") }
+                        },
                     ) { backdrop, close ->
                         GlasmioMenuItem(
                             title = "Merge Actions", onClick = { separated = !separated; close() },
